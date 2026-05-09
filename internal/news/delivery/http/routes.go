@@ -11,6 +11,7 @@ import (
 func MapNewsRoutes(newsGroup *echo.Group, h news.Handlers, mw *middleware.MiddlewareManager) {
 	newsGroup.POST("/create", h.Create(), mw.AuthSessionMiddleware, mw.CSRF)
 	newsGroup.PUT("/:news_id", h.Update(), mw.AuthSessionMiddleware, mw.CSRF)
+	newsGroup.POST("/:news_id/publish", h.Publish(), mw.AuthSessionMiddleware, mw.CSRF)
 	newsGroup.DELETE("/:news_id", h.Delete(), mw.AuthSessionMiddleware, mw.CSRF)
 	newsGroup.GET("/:news_id", h.GetByID())
 	newsGroup.GET("/search", h.SearchByTitle())

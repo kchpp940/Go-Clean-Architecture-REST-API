@@ -12,8 +12,9 @@ import (
 
 // News use case
 type UseCase interface {
-	Create(ctx context.Context, news *models.News) (*models.News, error)
-	Update(ctx context.Context, news *models.News) (*models.News, error)
+	Create(ctx context.Context, req *models.CreateNewsRequest) (*models.News, error)
+	Update(ctx context.Context, newsID uuid.UUID, req *models.UpdateNewsRequest) (*models.News, error)
+	Publish(ctx context.Context, newsID uuid.UUID) (*models.News, error)
 	GetNewsByID(ctx context.Context, newsID uuid.UUID) (*models.NewsBase, error)
 	Delete(ctx context.Context, newsID uuid.UUID) error
 	GetNews(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error)

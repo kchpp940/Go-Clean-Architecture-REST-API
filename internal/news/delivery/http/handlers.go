@@ -29,7 +29,7 @@ func NewNewsHandlers(cfg *config.Config, newsUC news.UseCase, logger logger.Logg
 
 // Create godoc
 // @Summary Create news
-// @Description Create news handler
+// @Description Create news handler, status is always draft initially
 // @Tags News
 // @Accept json
 // @Produce json
@@ -40,13 +40,13 @@ func (h newsHandlers) Create() echo.HandlerFunc {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "newsHandlers.Create")
 		defer span.Finish()
 
-		n := &models.News{}
-		if err := c.Bind(n); err != nil {
+		req := &models.CreateNewsRequest{}
+		if err := c.Bind(req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		createdNews, err := h.newsUC.Create(ctx, n)
+		createdNews, err := h.newsUC.Create(ctx, req)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
@@ -58,7 +58,7 @@ func (h newsHandlers) Create() echo.HandlerFunc {
 
 // Update godoc
 // @Summary Update news
-// @Description Update news handler
+// @Description Update news handler, status cannot be changed here
 // @Tags News
 // @Accept json
 // @Produce json
@@ -76,20 +76,49 @@ func (h newsHandlers) Update() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		n := &models.News{}
-		if err = c.Bind(n); err != nil {
+		req := &models.UpdateNewsRequest{}
+		if err = c.Bind(req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
-		n.NewsID = newsUUID
 
-		updatedNews, err := h.newsUC.Update(ctx, n)
+		updatedNews, err := h.newsUC.Update(ctx, newsUUID, req)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
 		return c.JSON(http.StatusOK, updatedNews)
+	}
+}
+
+// Publish godoc
+// @Summary Publish news
+// @Description Publish a draft news, only author can publish
+// @Tags News
+// @Accept json
+// @Produce json
+// @Param id path int true "news_id"
+// @Success 200 {object} models.News
+// @Router /news/{id}/publish [post]
+func (h newsHandlers) Publish() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "newsHandlers.Publish")
+		defer span.Finish()
+
+		newsUUID, err := uuid.Parse(c.Param("news_id"))
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		publishedNews, err := h.newsUC.Publish(ctx, newsUUID)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.JSON(http.StatusOK, publishedNews)
 	}
 }
 

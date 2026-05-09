@@ -37,33 +37,48 @@ func (m *MockUseCase) EXPECT() *MockUseCaseMockRecorder {
 }
 
 // Create mocks base method
-func (m *MockUseCase) Create(ctx context.Context, news *models.News) (*models.News, error) {
+func (m *MockUseCase) Create(ctx context.Context, req *models.CreateNewsRequest) (*models.News, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Create", ctx, news)
+	ret := m.ctrl.Call(m, "Create", ctx, req)
 	ret0, _ := ret[0].(*models.News)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Create indicates an expected call of Create
-func (mr *MockUseCaseMockRecorder) Create(ctx, news interface{}) *gomock.Call {
+func (mr *MockUseCaseMockRecorder) Create(ctx, req interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockUseCase)(nil).Create), ctx, news)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockUseCase)(nil).Create), ctx, req)
 }
 
 // Update mocks base method
-func (m *MockUseCase) Update(ctx context.Context, news *models.News) (*models.News, error) {
+func (m *MockUseCase) Update(ctx context.Context, newsID uuid.UUID, req *models.UpdateNewsRequest) (*models.News, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Update", ctx, news)
+	ret := m.ctrl.Call(m, "Update", ctx, newsID, req)
 	ret0, _ := ret[0].(*models.News)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // Update indicates an expected call of Update
-func (mr *MockUseCaseMockRecorder) Update(ctx, news interface{}) *gomock.Call {
+func (mr *MockUseCaseMockRecorder) Update(ctx, newsID, req interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockUseCase)(nil).Update), ctx, news)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockUseCase)(nil).Update), ctx, newsID, req)
+}
+
+// Publish mocks base method
+func (m *MockUseCase) Publish(ctx context.Context, newsID uuid.UUID) (*models.News, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Publish", ctx, newsID)
+	ret0, _ := ret[0].(*models.News)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// Publish indicates an expected call of Publish
+func (mr *MockUseCaseMockRecorder) Publish(ctx, newsID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Publish", reflect.TypeOf((*MockUseCase)(nil).Publish), ctx, newsID)
 }
 
 // GetNewsByID mocks base method
