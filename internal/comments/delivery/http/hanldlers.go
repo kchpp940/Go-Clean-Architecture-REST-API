@@ -38,8 +38,9 @@ func NewCommentsHandlers(cfg *config.Config, comUC comments.UseCase, logger logg
 // @Router /comments [post]
 func (h *commentsHandlers) Create() echo.HandlerFunc {
 	type CreateComment struct {
-		NewsID  uuid.UUID `json:"news_id" db:"news_id" validate:"required"`
-		Message string    `json:"message" db:"message" validate:"required,gte=10"`
+		NewsID   uuid.UUID  `json:"news_id" db:"news_id" validate:"required"`
+		ParentID *uuid.UUID `json:"parent_id,omitempty" db:"parent_id"`
+		Message  string     `json:"message" db:"message" validate:"required,gte=10"`
 	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Create")
@@ -60,6 +61,7 @@ func (h *commentsHandlers) Create() echo.HandlerFunc {
 		comment := &models.Comment{
 			AuthorID: user.UserID,
 			NewsID:   comm.NewsID,
+			ParentID: comm.ParentID,
 			Message:  comm.Message,
 		}
 

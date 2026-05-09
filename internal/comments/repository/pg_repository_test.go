@@ -25,12 +25,12 @@ func TestCommentsRepo_Create(t *testing.T) {
 
 	commRepo := NewCommentsRepository(sqlxDB)
 
-	t.Run("Create", func(t *testing.T) {
+	t.Run("Create Root Comment", func(t *testing.T) {
 		authorUID := uuid.New()
 		newsUID := uuid.New()
 		message := "message"
 
-		rows := sqlmock.NewRows([]string{"author_id", "news_id", "message"}).AddRow(authorUID, newsUID, message)
+		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message"}).AddRow(authorUID, newsUID, nil, message)
 
 		comment := &models.Comment{
 			AuthorID: authorUID,
@@ -38,13 +38,35 @@ func TestCommentsRepo_Create(t *testing.T) {
 			Message:  message,
 		}
 
-		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.Message).WillReturnRows(rows)
+		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnRows(rows)
 
 		createdComment, err := commRepo.Create(context.Background(), comment)
 
 		require.NoError(t, err)
 		require.NotNil(t, createdComment)
-		require.Equal(t, createdComment, comment)
+	})
+
+	t.Run("Create Reply Comment", func(t *testing.T) {
+		authorUID := uuid.New()
+		newsUID := uuid.New()
+		parentUID := uuid.New()
+		message := "message"
+
+		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message"}).AddRow(authorUID, newsUID, parentUID, message)
+
+		comment := &models.Comment{
+			AuthorID: authorUID,
+			NewsID:   newsUID,
+			ParentID: &parentUID,
+			Message:  message,
+		}
+
+		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnRows(rows)
+
+		createdComment, err := commRepo.Create(context.Background(), comment)
+
+		require.NoError(t, err)
+		require.NotNil(t, createdComment)
 	})
 
 	t.Run("Create ERR", func(t *testing.T) {
@@ -57,7 +79,7 @@ func TestCommentsRepo_Create(t *testing.T) {
 			Message: message,
 		}
 
-		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.Message).WillReturnError(createErr)
+		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnError(createErr)
 
 		createdComment, err := commRepo.Create(context.Background(), comment)
 

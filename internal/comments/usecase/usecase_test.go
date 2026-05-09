@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"database/sql"
 	"testing"
 
 	"github.com/golang/mock/gomock"
@@ -10,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AleksK1NG/api-mc/config"
+	"github.com/AleksK1NG/api-mc/internal/comments"
 	"github.com/AleksK1NG/api-mc/internal/comments/mock"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
@@ -250,4 +252,167 @@ func TestCommentsUC_GetAllByNewsID(t *testing.T) {
 	require.NoError(t, err)
 	require.Nil(t, err)
 	require.NotNil(t, commList)
+}
+
+func TestCommentsUC_Create_ReplyToRootComment_Success(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+	parentCommentUID := uuid.New()
+
+	parentComm := &comments.CommentWithParent{
+		CommentID: parentCommentUID,
+		NewsID:    newsUID,
+		ParentID:  nil,
+	}
+
+	comm := &models.Comment{
+		AuthorID: authorUID,
+		NewsID:   newsUID,
+		ParentID: &parentCommentUID,
+	}
+
+	user := &models.User{
+		UserID: authorUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
+	defer span.Finish()
+
+	mockCommRepo.EXPECT().GetCommentWithParentByID(ctxWithTrace, gomock.Eq(parentCommentUID)).Return(parentComm, nil)
+	mockCommRepo.EXPECT().Create(ctxWithTrace, gomock.Eq(comm)).Return(comm, nil)
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.NoError(t, err)
+	require.NotNil(t, createdComment)
+}
+
+func TestCommentsUC_Create_ReplyToReply_BadRequest(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+	parentCommentUID := uuid.New()
+	grandParentCommentUID := uuid.New()
+
+	parentComm := &comments.CommentWithParent{
+		CommentID: parentCommentUID,
+		NewsID:    newsUID,
+		ParentID:  &grandParentCommentUID,
+	}
+
+	comm := &models.Comment{
+		AuthorID: authorUID,
+		NewsID:   newsUID,
+		ParentID: &parentCommentUID,
+	}
+
+	user := &models.User{
+		UserID: authorUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
+	defer span.Finish()
+
+	mockCommRepo.EXPECT().GetCommentWithParentByID(ctxWithTrace, gomock.Eq(parentCommentUID)).Return(parentComm, nil)
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.Error(t, err)
+	require.Nil(t, createdComment)
+	require.Contains(t, err.Error(), "cannot reply to a reply")
+}
+
+func TestCommentsUC_Create_InvalidParentComment_BadRequest(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+	parentCommentUID := uuid.New()
+
+	comm := &models.Comment{
+		AuthorID: authorUID,
+		NewsID:   newsUID,
+		ParentID: &parentCommentUID,
+	}
+
+	user := &models.User{
+		UserID: authorUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
+	defer span.Finish()
+
+	mockCommRepo.EXPECT().GetCommentWithParentByID(ctxWithTrace, gomock.Eq(parentCommentUID)).Return(nil, sql.ErrNoRows)
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.Error(t, err)
+	require.Nil(t, createdComment)
+}
+
+func TestCommentsUC_Create_DifferentNewsParent_BadRequest(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+	differentNewsUID := uuid.New()
+	parentCommentUID := uuid.New()
+
+	parentComm := &comments.CommentWithParent{
+		CommentID: parentCommentUID,
+		NewsID:    differentNewsUID,
+		ParentID:  nil,
+	}
+
+	comm := &models.Comment{
+		AuthorID: authorUID,
+		NewsID:   newsUID,
+		ParentID: &parentCommentUID,
+	}
+
+	user := &models.User{
+		UserID: authorUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
+	defer span.Finish()
+
+	mockCommRepo.EXPECT().GetCommentWithParentByID(ctxWithTrace, gomock.Eq(parentCommentUID)).Return(parentComm, nil)
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.Error(t, err)
+	require.Nil(t, createdComment)
+	require.Contains(t, err.Error(), "different news")
 }

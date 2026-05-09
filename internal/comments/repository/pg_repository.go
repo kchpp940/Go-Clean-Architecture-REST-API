@@ -35,6 +35,7 @@ func (r *commentsRepo) Create(ctx context.Context, comment *models.Comment) (*mo
 		createComment,
 		&comment.AuthorID,
 		&comment.NewsID,
+		&comment.ParentID,
 		&comment.Message,
 	).StructScan(c); err != nil {
 		return nil, errors.Wrap(err, "commentsRepo.Create.StructScan")
@@ -89,6 +90,18 @@ func (r *commentsRepo) GetByID(ctx context.Context, commentID uuid.UUID) (*model
 	return comment, nil
 }
 
+// GetCommentWithParentByID get comment with parent info for validation
+func (r *commentsRepo) GetCommentWithParentByID(ctx context.Context, commentID uuid.UUID) (*comments.CommentWithParent, error) {
+	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetCommentWithParentByID")
+	defer span.Finish()
+
+	comment := &comments.CommentWithParent{}
+	if err := r.db.GetContext(ctx, comment, getCommentBaseByID, commentID); err != nil {
+		return nil, errors.Wrap(err, "commentsRepo.GetCommentWithParentByID.GetContext")
+	}
+	return comment, nil
+}
+
 // GetAllByNewsID comments
 func (r *commentsRepo) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetAllByNewsID")
@@ -109,23 +122,54 @@ func (r *commentsRepo) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, que
 		}, nil
 	}
 
-	rows, err := r.db.QueryxContext(ctx, getCommentsByNewsID, newsID, query.GetOffset(), query.GetLimit())
+	rows, err := r.db.QueryxContext(ctx, getRootCommentsByNewsID, newsID, query.GetOffset(), query.GetLimit())
 	if err != nil {
 		return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.QueryxContext")
 	}
 	defer rows.Close()
 
-	commentsList := make([]*models.CommentBase, 0, query.GetSize())
+	rootCommentsList := make([]*models.CommentBase, 0, query.GetSize())
+	rootCommentIDs := make([]uuid.UUID, 0, query.GetSize())
 	for rows.Next() {
 		comment := &models.CommentBase{}
 		if err = rows.StructScan(comment); err != nil {
 			return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.StructScan")
 		}
-		commentsList = append(commentsList, comment)
+		rootCommentsList = append(rootCommentsList, comment)
+		rootCommentIDs = append(rootCommentIDs, comment.CommentID)
 	}
 
 	if err = rows.Err(); err != nil {
 		return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.rows.Err")
+	}
+
+	if len(rootCommentIDs) > 0 {
+		replyRows, err := r.db.QueryxContext(ctx, getRepliesByParentIDs, rootCommentIDs)
+		if err != nil {
+			return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.QueryReplyContext")
+		}
+		defer replyRows.Close()
+
+		repliesMap := make(map[uuid.UUID][]*models.CommentBase)
+		for replyRows.Next() {
+			reply := &models.CommentBase{}
+			if err = replyRows.StructScan(reply); err != nil {
+				return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.ReplyStructScan")
+			}
+			if reply.ParentID != nil {
+				repliesMap[*reply.ParentID] = append(repliesMap[*reply.ParentID], reply)
+			}
+		}
+
+		if err = replyRows.Err(); err != nil {
+			return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.replyRows.Err")
+		}
+
+		for _, rootComment := range rootCommentsList {
+			if replies, ok := repliesMap[rootComment.CommentID]; ok {
+				rootComment.Replies = replies
+			}
+		}
 	}
 
 	return &models.CommentsList{
@@ -134,6 +178,6 @@ func (r *commentsRepo) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, que
 		Page:       query.GetPage(),
 		Size:       query.GetSize(),
 		HasMore:    utils.GetHasMore(query.GetPage(), totalCount, query.GetSize()),
-		Comments:   commentsList,
+		Comments:   rootCommentsList,
 	}, nil
 }

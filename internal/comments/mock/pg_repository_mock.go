@@ -6,6 +6,7 @@ package mock
 
 import (
 	context "context"
+	comments "github.com/AleksK1NG/api-mc/internal/comments"
 	models "github.com/AleksK1NG/api-mc/internal/models"
 	utils "github.com/AleksK1NG/api-mc/pkg/utils"
 	gomock "github.com/golang/mock/gomock"
@@ -93,6 +94,21 @@ func (m *MockRepository) GetByID(ctx context.Context, commentID uuid.UUID) (*mod
 func (mr *MockRepositoryMockRecorder) GetByID(ctx, commentID interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockRepository)(nil).GetByID), ctx, commentID)
+}
+
+// GetByID mocks base method
+func (m *MockRepository) GetCommentWithParentByID(ctx context.Context, commentID uuid.UUID) (*comments.CommentWithParent, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCommentWithParentByID", ctx, commentID)
+	ret0, _ := ret[0].(*comments.CommentWithParent)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCommentWithParentByID indicates an expected call of GetCommentWithParentByID
+func (mr *MockRepositoryMockRecorder) GetCommentWithParentByID(ctx, commentID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCommentWithParentByID", reflect.TypeOf((*MockRepository)(nil).GetCommentWithParentByID), ctx, commentID)
 }
 
 // GetAllByNewsID mocks base method

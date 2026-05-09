@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -35,6 +36,22 @@ func (u *commentsUC) Create(ctx context.Context, comment *models.Comment) (*mode
 
 	if err := utils.ValidateIsOwner(ctx, comment.AuthorID.String(), u.logger); err != nil {
 		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.Create.ValidateIsOwner"))
+	}
+
+	if comment.ParentID != nil {
+		parentComm, err := u.commRepo.GetCommentWithParentByID(ctx, *comment.ParentID)
+		if err != nil {
+			if errors.Cause(err) == sql.ErrNoRows {
+				return nil, httpErrors.NewBadRequestError(errors.Wrap(err, "commentsUC.Create.InvalidParentComment"))
+			}
+			return nil, err
+		}
+		if parentComm.NewsID != comment.NewsID {
+			return nil, httpErrors.NewBadRequestError(errors.New("parent comment belongs to different news"))
+		}
+		if parentComm.ParentID != nil {
+			return nil, httpErrors.NewBadRequestError(errors.New("cannot reply to a reply, only one level of nesting is allowed"))
+		}
 	}
 
 	return u.commRepo.Create(ctx, comment)
