@@ -188,6 +188,103 @@ func TestAuthUC_GetByID(t *testing.T) {
 	require.NotNil(t, u)
 }
 
+func TestAuthUC_GetByID_CacheHit(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	cfg := &config.Config{
+		Server: config.ServerConfig{
+			JwtSecretKey: "secret",
+		},
+		Logger: config.Logger{
+			Development:       true,
+			DisableCaller:     false,
+			DisableStacktrace: false,
+			Encoding:          "json",
+		},
+	}
+
+	apiLogger := logger.NewApiLogger(cfg)
+	mockAuthRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	authUC := NewAuthUseCase(cfg, mockAuthRepo, mockRedisRepo, nil, apiLogger)
+
+	userUID := uuid.New()
+	cachedUser := &models.User{
+		UserID:   userUID,
+		Password: "hashed_password_should_be_cleaned",
+		Email:    "email@gmail.com",
+	}
+	key := fmt.Sprintf("%s: %s", basePrefix, userUID)
+
+	ctx := context.Background()
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "authUC.GetByID")
+	defer span.Finish()
+
+	mockRedisRepo.EXPECT().GetByIDCtx(ctxWithTrace, key).Return(cachedUser, nil)
+
+	u, err := authUC.GetByID(ctx, userUID)
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	require.Equal(t, userUID, u.UserID)
+	require.Equal(t, "email@gmail.com", u.Email)
+	require.Equal(t, "", u.Password, "password should be sanitized on cache hit")
+}
+
+func TestAuthUC_GetByID_CacheMiss(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	cfg := &config.Config{
+		Server: config.ServerConfig{
+			JwtSecretKey: "secret",
+		},
+		Logger: config.Logger{
+			Development:       true,
+			DisableCaller:     false,
+			DisableStacktrace: false,
+			Encoding:          "json",
+		},
+	}
+
+	apiLogger := logger.NewApiLogger(cfg)
+	mockAuthRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	authUC := NewAuthUseCase(cfg, mockAuthRepo, mockRedisRepo, nil, apiLogger)
+
+	userUID := uuid.New()
+	dbUser := &models.User{
+		UserID:   userUID,
+		Password: "hashed_password_from_db",
+		Email:    "email@gmail.com",
+	}
+	key := fmt.Sprintf("%s: %s", basePrefix, userUID)
+
+	ctx := context.Background()
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "authUC.GetByID")
+	defer span.Finish()
+
+	mockRedisRepo.EXPECT().GetByIDCtx(ctxWithTrace, key).Return(nil, nil)
+	mockAuthRepo.EXPECT().GetByID(ctxWithTrace, gomock.Eq(userUID)).Return(dbUser, nil)
+	mockRedisRepo.EXPECT().SetUserCtx(ctxWithTrace, key, cacheDuration, dbUser).DoAndReturn(
+		func(ctx context.Context, key string, seconds int, user *models.User) error {
+			require.Equal(t, "", user.Password, "password should be sanitized before writing to cache")
+			return nil
+		},
+	)
+
+	u, err := authUC.GetByID(ctx, userUID)
+	require.NoError(t, err)
+	require.NotNil(t, u)
+	require.Equal(t, userUID, u.UserID)
+	require.Equal(t, "email@gmail.com", u.Email)
+	require.Equal(t, "", u.Password, "password should be sanitized on cache miss")
+}
+
 func TestAuthUC_FindByName(t *testing.T) {
 	t.Parallel()
 

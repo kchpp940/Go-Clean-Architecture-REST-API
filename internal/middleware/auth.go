@@ -55,6 +55,8 @@ func (mw *MiddlewareManager) AuthSessionMiddleware(next echo.HandlerFunc) echo.H
 			return c.JSON(http.StatusUnauthorized, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
 		}
 
+		user.SanitizePassword()
+
 		c.Set("sid", sid)
 		c.Set("uid", sess.SessionID)
 		c.Set("user", user)
@@ -219,6 +221,8 @@ func (mw *MiddlewareManager) validateJWTToken(tokenString string, authUC auth.Us
 		if err != nil {
 			return err
 		}
+
+		u.SanitizePassword()
 
 		c.Set("user", u)
 

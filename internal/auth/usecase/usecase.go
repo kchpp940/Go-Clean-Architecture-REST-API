@@ -118,6 +118,7 @@ func (u *authUC) GetByID(ctx context.Context, userID uuid.UUID) (*models.User, e
 		u.logger.Errorf("authUC.GetByID.GetByIDCtx: %v", err)
 	}
 	if cachedUser != nil {
+		cachedUser.SanitizePassword()
 		return cachedUser, nil
 	}
 
@@ -126,11 +127,11 @@ func (u *authUC) GetByID(ctx context.Context, userID uuid.UUID) (*models.User, e
 		return nil, err
 	}
 
+	user.SanitizePassword()
+
 	if err = u.redisRepo.SetUserCtx(ctx, u.GenerateUserKey(userID.String()), cacheDuration, user); err != nil {
 		u.logger.Errorf("authUC.GetByID.SetUserCtx: %v", err)
 	}
-
-	user.SanitizePassword()
 
 	return user, nil
 }
