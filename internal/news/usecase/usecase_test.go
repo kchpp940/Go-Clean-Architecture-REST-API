@@ -50,6 +50,83 @@ func TestNewsUC_Create(t *testing.T) {
 	require.NotNil(t, createdNews)
 }
 
+func TestNewsUC_Create_WithImageAndCategory_Regression(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := logger.NewApiLogger(nil)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	userUID := uuid.New()
+	newsUID := uuid.New()
+	imageURL := "https://example.com/news-image.jpg"
+	category := "technology"
+
+	news := &models.News{
+		Title:    "Test news title with sufficient length",
+		Content:  "Test news content that has more than twenty characters",
+		ImageURL: &imageURL,
+		Category: &category,
+	}
+
+	createdNews := &models.News{
+		NewsID:   newsUID,
+		AuthorID: userUID,
+		Title:    "Test news title with sufficient length",
+		Content:  "Test news content that has more than twenty characters",
+		ImageURL: &imageURL,
+		Category: &category,
+	}
+
+	newsBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: userUID,
+		Title:    "Test news title with sufficient length",
+		Content:  "Test news content that has more than twenty characters",
+		ImageURL: &imageURL,
+		Category: &category,
+		Author:   "Test User",
+	}
+
+	user := &models.User{
+		UserID: userUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+
+	span, ctxWithTraceCreate := opentracing.StartSpanFromContext(ctx, "newsUC.Create")
+	mockNewsRepo.EXPECT().Create(ctxWithTraceCreate, gomock.Any()).Return(createdNews, nil)
+
+	actualCreatedNews, err := newsUC.Create(ctx, news)
+	require.NoError(t, err)
+	require.NotNil(t, actualCreatedNews)
+	require.Equal(t, news.Title, actualCreatedNews.Title)
+	require.Equal(t, news.Content, actualCreatedNews.Content)
+	require.Equal(t, news.ImageURL, actualCreatedNews.ImageURL)
+	require.Equal(t, news.Category, actualCreatedNews.Category)
+	span.Finish()
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	span2, ctxWithTraceGet := opentracing.StartSpanFromContext(ctx, "newsUC.GetNewsByID")
+	mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTraceGet, gomock.Eq(cacheKey)).Return(nil, nil)
+	mockNewsRepo.EXPECT().GetNewsByID(ctxWithTraceGet, gomock.Eq(newsUID)).Return(newsBase, nil)
+	mockRedisRepo.EXPECT().SetNewsCtx(ctxWithTraceGet, cacheKey, cacheDuration, newsBase).Return(nil)
+
+	queriedNews, err := newsUC.GetNewsByID(ctx, newsUID)
+	require.NoError(t, err)
+	require.NotNil(t, queriedNews)
+	require.Equal(t, createdNews.Title, queriedNews.Title)
+	require.Equal(t, createdNews.Content, queriedNews.Content)
+	require.Equal(t, createdNews.ImageURL, queriedNews.ImageURL)
+	require.Equal(t, createdNews.Category, queriedNews.Category)
+	span2.Finish()
+}
+
 func TestNewsUC_Update(t *testing.T) {
 	t.Parallel()
 
