@@ -147,6 +147,10 @@ func NewInternalServerError(causes interface{}) RestErr {
 // Parser of error string messages returns RestError
 func ParseErrors(err error) RestErr {
 	switch {
+	case errors.Is(err, Unauthorized):
+		return NewRestError(http.StatusUnauthorized, Unauthorized.Error(), err)
+	case errors.Is(err, Forbidden):
+		return NewRestError(http.StatusForbidden, Forbidden.Error(), err)
 	case errors.Is(err, sql.ErrNoRows):
 		return NewRestError(http.StatusNotFound, NotFound.Error(), err)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -155,7 +159,7 @@ func ParseErrors(err error) RestErr {
 		return parseSqlErrors(err)
 	case strings.Contains(err.Error(), "Field validation"):
 		return parseValidatorError(err)
-	case strings.Contains(err.Error(), "Unmarshal"):
+	case strings.Contains(strings.ToLower(err.Error()), "unmarshal"):
 		return NewRestError(http.StatusBadRequest, BadRequest.Error(), err)
 	case strings.Contains(err.Error(), "UUID"):
 		return NewRestError(http.StatusBadRequest, err.Error(), err)

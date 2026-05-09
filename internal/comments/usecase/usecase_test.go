@@ -9,32 +9,108 @@ import (
 	"github.com/opentracing/opentracing-go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/comments/mock"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
 
-func TestCommentsUC_Create(t *testing.T) {
+func newCommentsTestLogger() logger.Logger {
+	cfg := &config.Config{
+		Server: config.ServerConfig{
+			Mode: "Development",
+		},
+		Logger: config.Logger{
+			Development: true,
+			Level:       "error",
+			Encoding:    "console",
+		},
+	}
+	apiLogger := logger.NewApiLogger(cfg)
+	apiLogger.InitLogger()
+	return apiLogger
+}
+
+func TestCommentsUC_Create_Success(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommRepo := mock.NewMockRepository(ctrl)
 	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
 
-	comm := &models.Comment{}
+	authorUID := uuid.New()
+	comm := &models.Comment{
+		AuthorID: authorUID,
+	}
 
-	span, ctx := opentracing.StartSpanFromContext(context.Background(), "commentsUC.Create")
+	user := &models.User{
+		UserID: authorUID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
 	defer span.Finish()
 
-	mockCommRepo.EXPECT().Create(ctx, gomock.Eq(comm)).Return(comm, nil)
+	mockCommRepo.EXPECT().Create(ctxWithTrace, gomock.Eq(comm)).Return(comm, nil)
 
-	createdComment, err := commUC.Create(context.Background(), comm)
+	createdComment, err := commUC.Create(ctx, comm)
 	require.NoError(t, err)
 	require.NotNil(t, createdComment)
+}
+
+func TestCommentsUC_Create_ForgedAuthorForbidden(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	loggedInUserID := uuid.New()
+	forgedAuthorID := uuid.New()
+	comm := &models.Comment{
+		AuthorID: forgedAuthorID,
+	}
+
+	user := &models.User{
+		UserID: loggedInUserID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.Error(t, err)
+	require.Nil(t, createdComment)
+	require.Contains(t, err.Error(), "Forbidden")
+}
+
+func TestCommentsUC_Create_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorUID := uuid.New()
+	comm := &models.Comment{
+		AuthorID: authorUID,
+	}
+
+	ctx := context.Background()
+
+	createdComment, err := commUC.Create(ctx, comm)
+	require.Error(t, err)
+	require.Nil(t, createdComment)
+	require.Contains(t, err.Error(), "Unauthorized")
 }
 
 func TestCommentsUC_Update(t *testing.T) {
@@ -43,7 +119,7 @@ func TestCommentsUC_Update(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommRepo := mock.NewMockRepository(ctrl)
 	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
 
@@ -80,7 +156,7 @@ func TestCommentsUC_Delete(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommRepo := mock.NewMockRepository(ctrl)
 	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
 
@@ -117,7 +193,7 @@ func TestCommentsUC_GetByID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommRepo := mock.NewMockRepository(ctrl)
 	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
 
@@ -145,7 +221,7 @@ func TestCommentsUC_GetAllByNewsID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommRepo := mock.NewMockRepository(ctrl)
 	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
 

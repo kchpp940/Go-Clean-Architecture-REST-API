@@ -37,6 +37,10 @@ func NewCommentsHandlers(cfg *config.Config, comUC comments.UseCase, logger logg
 // @Failure 500 {object} httpErrors.RestErr
 // @Router /comments [post]
 func (h *commentsHandlers) Create() echo.HandlerFunc {
+	type CreateComment struct {
+		NewsID  uuid.UUID `json:"news_id" db:"news_id" validate:"required"`
+		Message string    `json:"message" db:"message" validate:"required,gte=10"`
+	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Create")
 		defer span.Finish()
@@ -47,12 +51,16 @@ func (h *commentsHandlers) Create() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		comment := &models.Comment{}
-		comment.AuthorID = user.UserID
+		comm := &CreateComment{}
+		if err = utils.SanitizeRequest(c, comm); err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
 
-		if err = utils.SanitizeRequest(c, comment); err != nil {
-			return utils.ErrResponseWithLog(c, h.logger, err)
-			// return err
+		comment := &models.Comment{
+			AuthorID: user.UserID,
+			NewsID:   comm.NewsID,
+			Message:  comm.Message,
 		}
 
 		createdComment, err := h.comUC.Create(ctx, comment)

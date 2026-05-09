@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -39,31 +38,31 @@ func newCommentsTestLogger() logger.Logger {
 	return apiLogger
 }
 
-func TestCommentsHandlers_Create(t *testing.T) {
+func TestCommentsHandlers_Create_Normal(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommUC := mock.NewMockUseCase(ctrl)
-	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
 
-	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
 	handlerFunc := commHandlers.Create()
 
 	userID := uuid.New()
 	newsUID := uuid.New()
-	comment := &models.Comment{
-		AuthorID: userID,
-		Message:  "message Key: 'Comment.Message' Error:Field validation for 'Message' failed on the 'gte' tag",
-		NewsID:   newsUID,
+	type CreateCommentReq struct {
+		NewsID  uuid.UUID `json:"news_id"`
+		Message string    `json:"message"`
+	}
+	reqBody := &CreateCommentReq{
+		NewsID:  newsUID,
+		Message: "this is a valid comment message",
 	}
 
-	buf, err := converter.AnyToBytesBuffer(comment)
+	buf, err := converter.AnyToBytesBuffer(reqBody)
 	require.NoError(t, err)
-	require.NotNil(t, buf)
-	require.Nil(t, err)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments", strings.NewReader(buf.String()))
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
@@ -79,17 +78,121 @@ func TestCommentsHandlers_Create(t *testing.T) {
 
 	mockComm := &models.Comment{
 		AuthorID: userID,
-		NewsID:   comment.NewsID,
-		Message:  "message",
+		NewsID:   newsUID,
+		Message:  "this is a valid comment message",
 	}
 
-	fmt.Printf("COMMENT: %#v\n", comment)
-	fmt.Printf("MOCK COMMENT: %#v\n", mockComm)
-
-	mockCommUC.EXPECT().Create(gomock.Any(), gomock.Any()).Return(mockComm, nil)
+	mockCommUC.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, c *models.Comment) (*models.Comment, error) {
+			require.Equal(t, userID, c.AuthorID)
+			require.Equal(t, newsUID, c.NewsID)
+			require.Equal(t, "this is a valid comment message", c.Message)
+			return mockComm, nil
+		},
+	)
 
 	err = handlerFunc(ctx)
 	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, res.Code)
+}
+
+func TestCommentsHandlers_Create_ForgedAuthorIDIgnored(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.Create()
+
+	loggedInUserID := uuid.New()
+	forgedAuthorID := uuid.New()
+	newsUID := uuid.New()
+	type CreateCommentReq struct {
+		AuthorID uuid.UUID `json:"author_id"`
+		NewsID   uuid.UUID `json:"news_id"`
+		Message  string    `json:"message"`
+	}
+	reqBody := &CreateCommentReq{
+		AuthorID: forgedAuthorID,
+		NewsID:   newsUID,
+		Message:  "this is a valid comment message",
+	}
+
+	buf, err := converter.AnyToBytesBuffer(reqBody)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments", strings.NewReader(buf.String()))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	res := httptest.NewRecorder()
+	u := &models.User{
+		UserID: loggedInUserID,
+	}
+	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, u)
+	req = req.WithContext(ctxWithValue)
+
+	e := echo.New()
+	ctx := e.NewContext(req, res)
+
+	mockComm := &models.Comment{
+		AuthorID: loggedInUserID,
+		NewsID:   newsUID,
+		Message:  "this is a valid comment message",
+	}
+
+	mockCommUC.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, c *models.Comment) (*models.Comment, error) {
+			require.Equal(t, loggedInUserID, c.AuthorID, "AuthorID should be from logged in user, not the forged one")
+			require.NotEqual(t, forgedAuthorID, c.AuthorID, "Forged author_id should be ignored")
+			require.Equal(t, newsUID, c.NewsID)
+			require.Equal(t, "this is a valid comment message", c.Message)
+			return mockComm, nil
+		},
+	)
+
+	err = handlerFunc(ctx)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, res.Code)
+}
+
+func TestCommentsHandlers_Create_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.Create()
+
+	newsUID := uuid.New()
+	type CreateCommentReq struct {
+		NewsID  uuid.UUID `json:"news_id"`
+		Message string    `json:"message"`
+	}
+	reqBody := &CreateCommentReq{
+		NewsID:  newsUID,
+		Message: "this is a valid comment message",
+	}
+
+	buf, err := converter.AnyToBytesBuffer(reqBody)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments", strings.NewReader(buf.String()))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	res := httptest.NewRecorder()
+
+	e := echo.New()
+	ctx := e.NewContext(req, res)
+
+	err = handlerFunc(ctx)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusUnauthorized, res.Code)
 }
 
 func TestCommentsHandlers_GetByID(t *testing.T) {
@@ -98,7 +201,7 @@ func TestCommentsHandlers_GetByID(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommUC := mock.NewMockUseCase(ctrl)
 	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
 
@@ -126,7 +229,7 @@ func TestCommentsHandlers_Delete(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
 
-	apiLogger := logger.NewApiLogger(nil)
+	apiLogger := newCommentsTestLogger()
 	mockCommUC := mock.NewMockUseCase(ctrl)
 	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
 

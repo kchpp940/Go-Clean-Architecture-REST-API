@@ -32,6 +32,11 @@ func NewCommentsUseCase(cfg *config.Config, commRepo comments.Repository, logger
 func (u *commentsUC) Create(ctx context.Context, comment *models.Comment) (*models.Comment, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
 	defer span.Finish()
+
+	if err := utils.ValidateIsOwner(ctx, comment.AuthorID.String(), u.logger); err != nil {
+		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.Create.ValidateIsOwner"))
+	}
+
 	return u.commRepo.Create(ctx, comment)
 }
 
