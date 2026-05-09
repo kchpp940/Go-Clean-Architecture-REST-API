@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"errors"
 	"fmt"
 	"math"
 	"strconv"
@@ -10,6 +11,14 @@ import (
 
 const (
 	defaultSize = 10
+	minPage     = 1
+	minSize     = 1
+	maxSize     = 100
+)
+
+var (
+	ErrInvalidPage  = errors.New("invalid page parameter")
+	ErrInvalidSize  = errors.New("invalid size parameter")
 )
 
 // Pagination query params
@@ -27,7 +36,10 @@ func (q *PaginationQuery) SetSize(sizeQuery string) error {
 	}
 	n, err := strconv.Atoi(sizeQuery)
 	if err != nil {
-		return err
+		return ErrInvalidSize
+	}
+	if n < minSize || n > maxSize {
+		return ErrInvalidSize
 	}
 	q.Size = n
 
@@ -37,12 +49,15 @@ func (q *PaginationQuery) SetSize(sizeQuery string) error {
 // Set page number
 func (q *PaginationQuery) SetPage(pageQuery string) error {
 	if pageQuery == "" {
-		q.Size = 0
+		q.Page = minPage
 		return nil
 	}
 	n, err := strconv.Atoi(pageQuery)
 	if err != nil {
-		return err
+		return ErrInvalidPage
+	}
+	if n < minPage {
+		return ErrInvalidPage
 	}
 	q.Page = n
 

@@ -2,6 +2,7 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"github.com/labstack/echo/v4"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/comments/mock"
 	"github.com/AleksK1NG/api-mc/internal/comments/usecase"
 	"github.com/AleksK1NG/api-mc/internal/models"
@@ -20,6 +22,22 @@ import (
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
+
+func newCommentsTestLogger() logger.Logger {
+	cfg := &config.Config{
+		Server: config.ServerConfig{
+			Mode: "Development",
+		},
+		Logger: config.Logger{
+			Development: true,
+			Level:       "error",
+			Encoding:    "console",
+		},
+	}
+	apiLogger := logger.NewApiLogger(cfg)
+	apiLogger.InitLogger()
+	return apiLogger
+}
 
 func TestCommentsHandlers_Create(t *testing.T) {
 	t.Parallel()
@@ -139,4 +157,260 @@ func TestCommentsHandlers_Delete(t *testing.T) {
 
 	err := handlerFunc(c)
 	require.NoError(t, err)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_DefaultPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String(), nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	mockCommentsList := &models.CommentsList{
+		TotalCount: 100,
+		TotalPages: 10,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		Comments:   []*models.CommentBase{},
+	}
+
+	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
+			require.Equal(t, 1, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockCommentsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_ValidPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String()+"?page=2&size=25", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	mockCommentsList := &models.CommentsList{
+		TotalCount: 100,
+		TotalPages: 4,
+		Page:       2,
+		Size:       25,
+		HasMore:    true,
+		Comments:   []*models.CommentBase{},
+	}
+
+	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
+			require.Equal(t, 2, pq.Page)
+			require.Equal(t, 25, pq.Size)
+			return mockCommentsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_InvalidPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String()+"?page=0", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_InvalidSize(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String()+"?size=-10", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_NonNumericPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String()+"?page=invalid", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_SizeExceedsMaxIsError(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String()+"?size=300", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestCommentsHandlers_GetAllByNewsID_DefaultPagination_ResponseBody(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+	commUC := usecase.NewCommentsUseCase(nil, mockCommUC, apiLogger)
+
+	commHandlers := NewCommentsHandlers(nil, commUC, apiLogger)
+	handlerFunc := commHandlers.GetAllByNewsID()
+
+	newsID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/byNewsId/"+newsID.String(), nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("news_id")
+	c.SetParamValues(newsID.String())
+
+	mockCommentsList := &models.CommentsList{
+		TotalCount: 35,
+		TotalPages: 4,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		Comments:   []*models.CommentBase{},
+	}
+
+	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
+			require.Equal(t, 1, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockCommentsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.CommentsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 1, response.Page)
+	require.Equal(t, 10, response.Size)
+	require.Equal(t, 4, response.TotalPages)
+	require.True(t, response.HasMore)
+	require.Equal(t, 35, response.TotalCount)
 }

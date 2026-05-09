@@ -165,6 +165,10 @@ func ParseErrors(err error) RestErr {
 		return NewRestError(http.StatusUnauthorized, Unauthorized.Error(), err)
 	case strings.Contains(strings.ToLower(err.Error()), "bcrypt"):
 		return NewRestError(http.StatusBadRequest, BadRequest.Error(), err)
+	case strings.Contains(err.Error(), "invalid page"):
+		return NewRestError(http.StatusBadRequest, "invalid page parameter", err)
+	case strings.Contains(err.Error(), "invalid size"):
+		return NewRestError(http.StatusBadRequest, "invalid size parameter", err)
 	default:
 		if restErr, ok := err.(RestErr); ok {
 			return restErr

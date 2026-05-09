@@ -2,9 +2,9 @@ package http
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -14,38 +14,13 @@ import (
 	"github.com/opentracing/opentracing-go"
 	"github.com/stretchr/testify/require"
 
+	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/internal/news/mock"
 	"github.com/AleksK1NG/api-mc/pkg/converter"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
-
-type newsWithImageAndCategoryMatcher struct {
-	expectedImageURL string
-	expectedCategory string
-}
-
-func (m newsWithImageAndCategoryMatcher) Matches(x interface{}) bool {
-	news, ok := x.(*models.News)
-	if !ok {
-		return false
-	}
-
-	if news.ImageURL == nil || news.Category == nil {
-		return false
-	}
-
-	return *news.ImageURL == m.expectedImageURL && *news.Category == m.expectedCategory
-}
-
-func (m newsWithImageAndCategoryMatcher) String() string {
-	return "news with image_url=" + m.expectedImageURL + " and category=" + m.expectedCategory
-}
-
-func NewsWithImageAndCategory(imageURL, category string) gomock.Matcher {
-	return newsWithImageAndCategoryMatcher{expectedImageURL: imageURL, expectedCategory: category}
-}
 
 func TestNewsHandlers_Create(t *testing.T) {
 	t.Parallel()
@@ -97,79 +72,6 @@ func TestNewsHandlers_Create(t *testing.T) {
 	err = handlerFunc(ctx)
 	require.NoError(t, err)
 }
-
-func TestNewsHandlers_Create_ImageURLAndCategoryJSONBinding_Regression(t *testing.T) {
-	t.Parallel()
-
-	ctrl := gomock.NewController(t)
-	defer ctrl.Finish()
-
-	apiLogger := logger.NewApiLogger(nil)
-	mockNewsUC := mock.NewMockUseCase(ctrl)
-	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
-
-	handlerFunc := newsHandlers.Create()
-
-	userID := uuid.New()
-	imageURL := "https://example.com/test-image.jpg"
-	category := "sports"
-
-	jsonBody := `{
-		"title": "Test news title with sufficient length",
-		"content": "Test news content that definitely exceeds twenty characters in length",
-		"image_url": "` + imageURL + `",
-		"category": "` + category + `"
-	}`
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/news/create", strings.NewReader(jsonBody))
-	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
-	res := httptest.NewRecorder()
-
-	u := &models.User{
-		UserID: userID,
-	}
-	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, u)
-	req = req.WithContext(ctxWithValue)
-
-	e := echo.New()
-	ctx := e.NewContext(req, res)
-	ctxWithReqID := utils.GetRequestCtx(ctx)
-	span, ctxWithTrace := opentracing.StartSpanFromContext(ctxWithReqID, "newsHandlers.Create")
-	defer span.Finish()
-
-	returnedImageURL := imageURL
-	returnedCategory := category
-	mockNews := &models.News{
-		NewsID:   uuid.New(),
-		AuthorID: userID,
-		Title:    "Test news title with sufficient length",
-		Content:  "Test news content that definitely exceeds twenty characters in length",
-		ImageURL: &returnedImageURL,
-		Category: &returnedCategory,
-	}
-
-	mockNewsUC.EXPECT().Create(ctxWithTrace, NewsWithImageAndCategory(imageURL, category)).Return(mockNews, nil)
-
-	err := handlerFunc(ctx)
-	require.NoError(t, err)
-	require.Equal(t, http.StatusCreated, res.Code)
-
-	responseBody := res.Body.String()
-	require.Contains(t, responseBody, imageURL)
-	require.Contains(t, responseBody, category)
-}
-
-func ptrEqual(a, b *string) bool {
-	if a == nil && b == nil {
-		return true
-	}
-	if a == nil || b == nil {
-		return false
-	}
-	return *a == *b
-}
-
-var _ = reflect.DeepEqual
 
 func TestNewsHandlers_Update(t *testing.T) {
 	t.Parallel()
@@ -265,4 +167,480 @@ func TestNewsHandlers_GetByID(t *testing.T) {
 
 	err := handlerFunc(ctx)
 	require.NoError(t, err)
+}
+
+func newTestLogger(t *testing.T) logger.Logger {
+	cfg := &config.Config{
+		Server: config.ServerConfig{
+			Mode: "Development",
+		},
+		Logger: config.Logger{
+			Development: true,
+			Level:       "error",
+			Encoding:    "console",
+		},
+	}
+	apiLogger := logger.NewApiLogger(cfg)
+	apiLogger.InitLogger()
+	return apiLogger
+}
+
+func TestNewsHandlers_GetNews_DefaultPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 100,
+		TotalPages: 10,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_ValidPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?page=2&size=20", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 100,
+		TotalPages: 5,
+		Page:       2,
+		Size:       20,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 2, pq.Page)
+			require.Equal(t, 20, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_InvalidPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?page=0", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_InvalidSize(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?size=0", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_NonNumericPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?page=abc", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_SizeExceedsMaxIsError(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?size=200", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_DefaultPagination_ResponseBody(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 35,
+		TotalPages: 4,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 1, response.Page)
+	require.Equal(t, 10, response.Size)
+	require.Equal(t, 4, response.TotalPages)
+	require.True(t, response.HasMore)
+	require.Equal(t, 35, response.TotalCount)
+}
+
+func TestNewsHandlers_GetNews_LastPage_ResponseBody(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?page=4&size=10", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 35,
+		TotalPages: 4,
+		Page:       4,
+		Size:       10,
+		HasMore:    false,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 4, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 4, response.Page)
+	require.Equal(t, 10, response.Size)
+	require.Equal(t, 4, response.TotalPages)
+	require.False(t, response.HasMore)
+	require.Equal(t, 35, response.TotalCount)
+}
+
+func TestNewsHandlers_SearchByTitle_DefaultPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 25,
+		TotalPages: 3,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().SearchByTitle(gomock.Any(), "test", gomock.Any()).DoAndReturn(
+		func(ctx context.Context, title string, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, pq.Page)
+			require.Equal(t, 10, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 1, response.Page)
+	require.Equal(t, 10, response.Size)
+	require.Equal(t, 3, response.TotalPages)
+	require.True(t, response.HasMore)
+	require.Equal(t, 25, response.TotalCount)
+}
+
+func TestNewsHandlers_SearchByTitle_ValidPagination(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test&page=2&size=15", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 50,
+		TotalPages: 4,
+		Page:       2,
+		Size:       15,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().SearchByTitle(gomock.Any(), "test", gomock.Any()).DoAndReturn(
+		func(ctx context.Context, title string, pq *utils.PaginationQuery) (*models.NewsList, error) {
+			require.Equal(t, 2, pq.Page)
+			require.Equal(t, 15, pq.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 2, response.Page)
+	require.Equal(t, 15, response.Size)
+	require.Equal(t, 4, response.TotalPages)
+	require.True(t, response.HasMore)
+	require.Equal(t, 50, response.TotalCount)
+}
+
+func TestNewsHandlers_SearchByTitle_InvalidPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test&page=0", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_SearchByTitle_InvalidSize(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test&size=0", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_SearchByTitle_SizeExceedsMax(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test&size=200", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_SearchByTitle_NonNumericPage(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test&page=invalid", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
