@@ -58,7 +58,7 @@ func (mw *MiddlewareManager) AuthSessionMiddleware(next echo.HandlerFunc) echo.H
 		user.SanitizePassword()
 
 		c.Set("sid", sess.SessionID)
-		c.Set("uid", sess.SessionID)
+		c.Set("uid", sess.UserID)
 		c.Set("user", user)
 
 		ctx := context.WithValue(c.Request().Context(), utils.UserCtxKey{}, user)
@@ -245,7 +245,7 @@ func (mw *MiddlewareManager) validateJWTToken(tokenString string, authUC auth.Us
 // Check auth middleware
 func (mw *MiddlewareManager) CheckAuth(next echo.HandlerFunc) echo.HandlerFunc {
 	return func(ctx echo.Context) error {
-		cookie, err := ctx.Cookie("session_id")
+		cookie, err := ctx.Cookie(mw.cfg.Session.Name)
 		if err != nil {
 			mw.logger.Errorf("CheckAuth.ctx.Cookie: %s, Cookie: %#v, Error: %s",
 				utils.GetRequestID(ctx),
@@ -259,7 +259,7 @@ func (mw *MiddlewareManager) CheckAuth(next echo.HandlerFunc) echo.HandlerFunc {
 		session, err := mw.sessUC.GetSessionByID(ctx.Request().Context(), sid)
 		if err != nil {
 			// Cookie is invalid, delete it from browser
-			newCookie := http.Cookie{Name: "session_id", Value: sid, Expires: time.Now().AddDate(-1, 0, 0)}
+			newCookie := http.Cookie{Name: mw.cfg.Session.Name, Value: sid, Expires: time.Now().AddDate(-1, 0, 0)}
 			ctx.SetCookie(&newCookie)
 
 			mw.logger.Errorf("CheckAuth.sessUC.GetSessionByID: %s, Cookie: %#v, Error: %s",
@@ -270,7 +270,7 @@ func (mw *MiddlewareManager) CheckAuth(next echo.HandlerFunc) echo.HandlerFunc {
 			return ctx.JSON(http.StatusUnauthorized, httpErrors.NoCookie)
 		}
 
-		ctx.Set("uid", session.SessionID)
+		ctx.Set("uid", session.UserID)
 		ctx.Set("sid", sid)
 		return next(ctx)
 	}

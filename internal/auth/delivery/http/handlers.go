@@ -2,7 +2,6 @@ package http
 
 import (
 	"bytes"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -141,7 +140,7 @@ func (h *authHandlers) Logout() echo.HandlerFunc {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "authHandlers.Logout")
 		defer span.Finish()
 
-		cookie, err := c.Cookie("session-id")
+		cookie, err := c.Cookie(h.cfg.Session.Name)
 		if err != nil {
 			if errors.Is(err, http.ErrNoCookie) {
 				utils.LogResponseError(c, h.logger, err)
@@ -478,7 +477,7 @@ func (h *authHandlers) GetActiveSessions() echo.HandlerFunc {
 }
 
 func constructSessionKey(sessionID string) string {
-	return fmt.Sprintf("api-session: %s", sessionID)
+	return session.NewSessionKey(session.SessionID(sessionID)).String()
 }
 
 // RevokeSession godoc

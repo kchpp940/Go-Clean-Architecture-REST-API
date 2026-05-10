@@ -3,7 +3,6 @@ package repository
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"time"
 
 	"github.com/go-redis/redis/v8"
@@ -16,21 +15,15 @@ import (
 	"github.com/AleksK1NG/api-mc/internal/session"
 )
 
-const (
-	basePrefix   = "api-session:"
-	userSessions = "user-sessions:"
-)
-
 // Session repository
 type sessionRepo struct {
 	redisClient *redis.Client
-	basePrefix  string
 	cfg         *config.Config
 }
 
 // Session repository constructor
 func NewSessionRepository(redisClient *redis.Client, cfg *config.Config) session.SessRepository {
-	return &sessionRepo{redisClient: redisClient, basePrefix: basePrefix, cfg: cfg}
+	return &sessionRepo{redisClient: redisClient, cfg: cfg}
 }
 
 // Create session in redis
@@ -42,8 +35,8 @@ func (s *sessionRepo) CreateSession(ctx context.Context, sess *models.Session, e
 	sess.CreatedAt = time.Now()
 	sess.LastActiveTime = time.Now()
 
-	sessionKey := s.createSessionKey(sess.SessionID)
-	userSessionsKey := s.createUserSessionsKey(sess.UserID.String())
+	sessionKey := session.NewSessionKey(session.SessionID(sess.SessionID))
+	userSessionsKey := session.NewUserSessionsKey(sess.UserID.String())
 
 	sessBytes, err := json.Marshal(&sess)
 	if err != nil {
@@ -51,14 +44,14 @@ func (s *sessionRepo) CreateSession(ctx context.Context, sess *models.Session, e
 	}
 
 	pipe := s.redisClient.TxPipeline()
-	pipe.Set(ctx, sessionKey, sessBytes, time.Second*time.Duration(expire))
-	pipe.SAdd(ctx, userSessionsKey, sessionKey)
-	pipe.Expire(ctx, userSessionsKey, time.Second*time.Duration(expire))
+	pipe.Set(ctx, sessionKey.String(), sessBytes, time.Second*time.Duration(expire))
+	pipe.SAdd(ctx, userSessionsKey.String(), sessionKey.String())
+	pipe.Expire(ctx, userSessionsKey.String(), time.Second*time.Duration(expire))
 
 	if _, err = pipe.Exec(ctx); err != nil {
 		return "", errors.Wrap(err, "sessionRepo.CreateSession.pipe.Exec")
 	}
-	return sessionKey, nil
+	return sessionKey.String(), nil
 }
 
 // Get session by id
@@ -91,11 +84,11 @@ func (s *sessionRepo) DeleteByID(ctx context.Context, sessionID string) error {
 		return errors.Wrap(err, "sessionRepo.DeleteByID.GetSessionByID")
 	}
 
-	userSessionsKey := s.createUserSessionsKey(sess.UserID.String())
+	userSessionsKey := session.NewUserSessionsKey(sess.UserID.String())
 
 	pipe := s.redisClient.TxPipeline()
 	pipe.Del(ctx, sessionID)
-	pipe.SRem(ctx, userSessionsKey, sessionID)
+	pipe.SRem(ctx, userSessionsKey.String(), sessionID)
 
 	if _, err = pipe.Exec(ctx); err != nil {
 		return errors.Wrap(err, "sessionRepo.DeleteByID.pipe.Exec")
@@ -108,9 +101,9 @@ func (s *sessionRepo) GetSessionsByUserID(ctx context.Context, userID uuid.UUID)
 	span, ctx := opentracing.StartSpanFromContext(ctx, "sessionRepo.GetSessionsByUserID")
 	defer span.Finish()
 
-	userSessionsKey := s.createUserSessionsKey(userID.String())
+	userSessionsKey := session.NewUserSessionsKey(userID.String())
 
-	sessionKeys, err := s.redisClient.SMembers(ctx, userSessionsKey).Result()
+	sessionKeys, err := s.redisClient.SMembers(ctx, userSessionsKey.String()).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return []*models.Session{}, nil
@@ -123,7 +116,7 @@ func (s *sessionRepo) GetSessionsByUserID(ctx context.Context, userID uuid.UUID)
 		sessBytes, err := s.redisClient.Get(ctx, sessionKey).Bytes()
 		if err != nil {
 			if errors.Is(err, redis.Nil) {
-				s.redisClient.SRem(ctx, userSessionsKey, sessionKey)
+				s.redisClient.SRem(ctx, userSessionsKey.String(), sessionKey)
 				continue
 			}
 			return nil, errors.Wrap(err, "sessionRepo.GetSessionsByUserID.redisClient.Get")
@@ -191,9 +184,9 @@ func (s *sessionRepo) DeleteAllSessionsByUserID(ctx context.Context, userID uuid
 	span, ctx := opentracing.StartSpanFromContext(ctx, "sessionRepo.DeleteAllSessionsByUserID")
 	defer span.Finish()
 
-	userSessionsKey := s.createUserSessionsKey(userID.String())
+	userSessionsKey := session.NewUserSessionsKey(userID.String())
 
-	sessionKeys, err := s.redisClient.SMembers(ctx, userSessionsKey).Result()
+	sessionKeys, err := s.redisClient.SMembers(ctx, userSessionsKey.String()).Result()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return nil
@@ -209,19 +202,11 @@ func (s *sessionRepo) DeleteAllSessionsByUserID(ctx context.Context, userID uuid
 	for _, sessionKey := range sessionKeys {
 		pipe.Del(ctx, sessionKey)
 	}
-	pipe.Del(ctx, userSessionsKey)
+	pipe.Del(ctx, userSessionsKey.String())
 
 	if _, err = pipe.Exec(ctx); err != nil {
 		return errors.Wrap(err, "sessionRepo.DeleteAllSessionsByUserID.pipe.Exec")
 	}
 
 	return nil
-}
-
-func (s *sessionRepo) createSessionKey(sessionID string) string {
-	return fmt.Sprintf("%s: %s", s.basePrefix, sessionID)
-}
-
-func (s *sessionRepo) createUserSessionsKey(userID string) string {
-	return fmt.Sprintf("%s: %s", userSessions, userID)
 }

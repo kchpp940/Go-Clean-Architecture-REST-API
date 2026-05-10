@@ -274,9 +274,11 @@ func TestAuthHandlers_Logout(t *testing.T) {
 	mockAuthUC := mock.NewMockUseCase(ctrl)
 	mockSessUC := mockSess.NewMockUCSession(ctrl)
 
+	sessionKey := "session-id"
 	cfg := &config.Config{
 		Session: config.Session{
 			Expire: 10,
+			Name:   sessionKey,
 		},
 		Logger: config.Logger{
 			Development: true,
@@ -285,7 +287,6 @@ func TestAuthHandlers_Logout(t *testing.T) {
 
 	apiLogger := logger.NewApiLogger(cfg)
 	authHandlers := NewAuthHandlers(cfg, mockAuthUC, mockSessUC, apiLogger)
-	sessionKey := "session-id"
 	cookieValue := "cookieValue"
 
 	e := echo.New()
