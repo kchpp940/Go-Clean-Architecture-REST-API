@@ -9,7 +9,4 @@ type Handlers interface {
 	Delete() echo.HandlerFunc
 	GetByID() echo.HandlerFunc
 	GetAllByNewsID() echo.HandlerFunc
-	Approve() echo.HandlerFunc
-	Reject() echo.HandlerFunc
-	GetByAuthorID() echo.HandlerFunc
 }

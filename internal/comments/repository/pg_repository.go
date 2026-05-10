@@ -78,7 +78,7 @@ func (r *commentsRepo) Delete(ctx context.Context, commentID uuid.UUID) error {
 	return nil
 }
 
-// GetByID comment (only approved for public access)
+// GetByID comment
 func (r *commentsRepo) GetByID(ctx context.Context, commentID uuid.UUID) (*models.CommentBase, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetByID")
 	defer span.Finish()
@@ -86,18 +86,6 @@ func (r *commentsRepo) GetByID(ctx context.Context, commentID uuid.UUID) (*model
 	comment := &models.CommentBase{}
 	if err := r.db.GetContext(ctx, comment, getCommentByID, commentID); err != nil {
 		return nil, errors.Wrap(err, "commentsRepo.GetByID.GetContext")
-	}
-	return comment, nil
-}
-
-// GetByIDWithStatus get comment by ID with status (for admin or owner access)
-func (r *commentsRepo) GetByIDWithStatus(ctx context.Context, commentID uuid.UUID) (*models.CommentBase, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetByIDWithStatus")
-	defer span.Finish()
-
-	comment := &models.CommentBase{}
-	if err := r.db.GetContext(ctx, comment, getCommentByIDWithStatus, commentID); err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.GetByIDWithStatus.GetContext")
 	}
 	return comment, nil
 }
@@ -110,31 +98,6 @@ func (r *commentsRepo) GetCommentWithParentByID(ctx context.Context, commentID u
 	comment := &comments.CommentWithParent{}
 	if err := r.db.GetContext(ctx, comment, getCommentBaseByID, commentID); err != nil {
 		return nil, errors.Wrap(err, "commentsRepo.GetCommentWithParentByID.GetContext")
-	}
-	return comment, nil
-}
-
-// UpdateStatus update comment status
-func (r *commentsRepo) UpdateStatus(ctx context.Context, commentID uuid.UUID, status models.CommentStatus) (*models.Comment, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.UpdateStatus")
-	defer span.Finish()
-
-	comm := &models.Comment{}
-	if err := r.db.QueryRowxContext(ctx, updateCommentStatus, status, commentID).StructScan(comm); err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.UpdateStatus.QueryRowxContext")
-	}
-
-	return comm, nil
-}
-
-// GetByIDForAdmin get comment by ID for admin (includes full details)
-func (r *commentsRepo) GetByIDForAdmin(ctx context.Context, commentID uuid.UUID) (*models.Comment, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetByIDForAdmin")
-	defer span.Finish()
-
-	comment := &models.Comment{}
-	if err := r.db.GetContext(ctx, comment, getCommentByIDForAdmin, commentID); err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.GetByIDForAdmin.GetContext")
 	}
 	return comment, nil
 }
@@ -200,86 +163,6 @@ func (r *commentsRepo) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, que
 
 		if err = replyRows.Err(); err != nil {
 			return nil, errors.Wrap(err, "commentsRepo.GetAllByNewsID.replyRows.Err")
-		}
-
-		for _, rootComment := range rootCommentsList {
-			if replies, ok := repliesMap[rootComment.CommentID]; ok {
-				rootComment.Replies = replies
-			}
-		}
-	}
-
-	return &models.CommentsList{
-		TotalCount: totalCount,
-		TotalPages: utils.GetTotalPages(totalCount, query.GetSize()),
-		Page:       query.GetPage(),
-		Size:       query.GetSize(),
-		HasMore:    utils.GetHasMore(query.GetPage(), totalCount, query.GetSize()),
-		Comments:   rootCommentsList,
-	}, nil
-}
-
-// GetByAuthorID get comments by author ID
-func (r *commentsRepo) GetByAuthorID(ctx context.Context, authorID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsRepo.GetByAuthorID")
-	defer span.Finish()
-
-	var totalCount int
-	if err := r.db.QueryRowContext(ctx, getTotalCountByAuthorID, authorID).Scan(&totalCount); err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.QueryRowContext")
-	}
-	if totalCount == 0 {
-		return &models.CommentsList{
-			TotalCount: totalCount,
-			TotalPages: utils.GetTotalPages(totalCount, query.GetSize()),
-			Page:       query.GetPage(),
-			Size:       query.GetSize(),
-			HasMore:    utils.GetHasMore(query.GetPage(), totalCount, query.GetSize()),
-			Comments:   make([]*models.CommentBase, 0),
-		}, nil
-	}
-
-	rows, err := r.db.QueryxContext(ctx, getCommentsByAuthorID, authorID, query.GetOffset(), query.GetLimit())
-	if err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.QueryxContext")
-	}
-	defer rows.Close()
-
-	rootCommentsList := make([]*models.CommentBase, 0, query.GetSize())
-	rootCommentIDs := make([]uuid.UUID, 0, query.GetSize())
-	for rows.Next() {
-		comment := &models.CommentBase{}
-		if err = rows.StructScan(comment); err != nil {
-			return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.StructScan")
-		}
-		rootCommentsList = append(rootCommentsList, comment)
-		rootCommentIDs = append(rootCommentIDs, comment.CommentID)
-	}
-
-	if err = rows.Err(); err != nil {
-		return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.rows.Err")
-	}
-
-	if len(rootCommentIDs) > 0 {
-		replyRows, err := r.db.QueryxContext(ctx, getRepliesByParentIDsWithStatus, rootCommentIDs)
-		if err != nil {
-			return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.QueryReplyContext")
-		}
-		defer replyRows.Close()
-
-		repliesMap := make(map[uuid.UUID][]*models.CommentBase)
-		for replyRows.Next() {
-			reply := &models.CommentBase{}
-			if err = replyRows.StructScan(reply); err != nil {
-				return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.ReplyStructScan")
-			}
-			if reply.ParentID != nil {
-				repliesMap[*reply.ParentID] = append(repliesMap[*reply.ParentID], reply)
-			}
-		}
-
-		if err = replyRows.Err(); err != nil {
-			return nil, errors.Wrap(err, "commentsRepo.GetByAuthorID.replyRows.Err")
 		}
 
 		for _, rootComment := range rootCommentsList {

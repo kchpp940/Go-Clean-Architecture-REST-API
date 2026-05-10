@@ -183,7 +183,7 @@ func (h *commentsHandlers) GetByID() echo.HandlerFunc {
 
 // GetAllByNewsID
 // @Summary Get comments by news
-// @Description Get all comment by news id (only approved comments)
+// @Description Get all comment by news id
 // @Tags Comments
 // @Accept  json
 // @Produce  json
@@ -212,100 +212,6 @@ func (h *commentsHandlers) GetAllByNewsID() echo.HandlerFunc {
 		}
 
 		commentsList, err := h.comUC.GetAllByNewsID(ctx, newsID, pq)
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		return c.JSON(http.StatusOK, commentsList)
-	}
-}
-
-// Approve
-// @Summary Approve comment
-// @Description approve a pending comment (admin only)
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "comment_id"
-// @Success 200 {object} models.Comment
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/{id}/approve [post]
-func (h *commentsHandlers) Approve() echo.HandlerFunc {
-	return func(c echo.Context) error {
-		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Approve")
-		defer span.Finish()
-
-		commID, err := uuid.Parse(c.Param("comment_id"))
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		approvedComment, err := h.comUC.Approve(ctx, commID)
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		return c.JSON(http.StatusOK, approvedComment)
-	}
-}
-
-// Reject
-// @Summary Reject comment
-// @Description reject a pending comment (admin only)
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "comment_id"
-// @Success 200 {object} models.Comment
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/{id}/reject [post]
-func (h *commentsHandlers) Reject() echo.HandlerFunc {
-	return func(c echo.Context) error {
-		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Reject")
-		defer span.Finish()
-
-		commID, err := uuid.Parse(c.Param("comment_id"))
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		rejectedComment, err := h.comUC.Reject(ctx, commID)
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		return c.JSON(http.StatusOK, rejectedComment)
-	}
-}
-
-// GetByAuthorID
-// @Summary Get comments by current user
-// @Description get comments by current logged-in user (includes all statuses)
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param page query int false "page number" Format(page)
-// @Param size query int false "number of elements per page" Format(size)
-// @Success 200 {object} models.CommentsList
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/mine [get]
-func (h *commentsHandlers) GetByAuthorID() echo.HandlerFunc {
-	return func(c echo.Context) error {
-		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetByAuthorID")
-		defer span.Finish()
-
-		pq, err := utils.GetPaginationFromCtx(c)
-		if err != nil {
-			utils.LogResponseError(c, h.logger, err)
-			return c.JSON(httpErrors.ErrorResponse(err))
-		}
-
-		commentsList, err := h.comUC.GetByAuthorID(ctx, pq)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
