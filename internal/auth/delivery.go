@@ -15,4 +15,7 @@ type Handlers interface {
 	GetMe() echo.HandlerFunc
 	UploadAvatar() echo.HandlerFunc
 	GetCSRFToken() echo.HandlerFunc
+	GetActiveSessions() echo.HandlerFunc
+	RevokeSession() echo.HandlerFunc
+	RevokeAllOtherSessions() echo.HandlerFunc
 }

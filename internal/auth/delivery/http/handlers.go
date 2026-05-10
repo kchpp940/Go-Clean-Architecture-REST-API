@@ -2,8 +2,10 @@ package http
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net/http"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -59,7 +61,11 @@ func (h *authHandlers) Register() echo.HandlerFunc {
 		}
 
 		sess, err := h.sessUC.CreateSession(ctx, &models.Session{
-			UserID: createdUser.User.UserID,
+			UserID:         createdUser.User.UserID,
+			DeviceName:     c.Request().Header.Get("X-Device-Name"),
+			IPAddress:      utils.GetIPAddress(c),
+			UserAgent:      c.Request().UserAgent(),
+			LastActiveTime: time.Now(),
 		}, h.cfg.Session.Expire)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
@@ -105,7 +111,11 @@ func (h *authHandlers) Login() echo.HandlerFunc {
 		}
 
 		sess, err := h.sessUC.CreateSession(ctx, &models.Session{
-			UserID: userWithToken.User.UserID,
+			UserID:         userWithToken.User.UserID,
+			DeviceName:     c.Request().Header.Get("X-Device-Name"),
+			IPAddress:      utils.GetIPAddress(c),
+			UserAgent:      c.Request().UserAgent(),
+			LastActiveTime: time.Now(),
 		}, h.cfg.Session.Expire)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
@@ -435,5 +445,135 @@ func (h *authHandlers) UploadAvatar() echo.HandlerFunc {
 		}
 
 		return c.JSON(http.StatusOK, updatedUser)
+	}
+}
+
+// GetActiveSessions godoc
+// @Summary Get active sessions
+// @Description Get all active sessions for current user
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Success 200 {object} models.SessionList
+// @Router /auth/sessions [get]
+func (h *authHandlers) GetActiveSessions() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "authHandlers.GetActiveSessions")
+		defer span.Finish()
+
+		user, ok := c.Get("user").(*models.User)
+		if !ok {
+			utils.LogResponseError(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+			return utils.ErrResponseWithLog(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+		}
+
+		sessionList, err := h.sessUC.GetSessionsByUserID(ctx, user.UserID)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.JSON(http.StatusOK, sessionList)
+	}
+}
+
+func constructSessionKey(sessionID string) string {
+	return fmt.Sprintf("api-session: %s", sessionID)
+}
+
+// RevokeSession godoc
+// @Summary Revoke a specific session
+// @Description Revoke a specific session by session ID
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Param session_id path string true "Session ID"
+// @Success 200 {string} string	"ok"
+// @Router /auth/sessions/{session_id} [delete]
+func (h *authHandlers) RevokeSession() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "authHandlers.RevokeSession")
+		defer span.Finish()
+
+		user, ok := c.Get("user").(*models.User)
+		if !ok {
+			utils.LogResponseError(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+			return utils.ErrResponseWithLog(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+		}
+
+		targetSessionID := c.Param("session_id")
+		if targetSessionID == "" {
+			utils.LogResponseError(c, h.logger, httpErrors.NewBadRequestError("session_id is required"))
+			return c.JSON(http.StatusBadRequest, httpErrors.NewBadRequestError("session_id is required"))
+		}
+
+		currentSessionID, ok := c.Get("sid").(string)
+		targetSessionKey := constructSessionKey(targetSessionID)
+
+		if ok && currentSessionID == targetSessionID {
+			cookie, err := c.Cookie(h.cfg.Session.Name)
+			if err != nil {
+				utils.LogResponseError(c, h.logger, err)
+				return c.JSON(httpErrors.ErrorResponse(err))
+			}
+			if err := h.sessUC.DeleteByID(ctx, cookie.Value); err != nil {
+				utils.LogResponseError(c, h.logger, err)
+				return c.JSON(httpErrors.ErrorResponse(err))
+			}
+			utils.DeleteSessionCookie(c, h.cfg.Session.Name)
+			return c.NoContent(http.StatusOK)
+		}
+
+		if err := h.sessUC.DeleteSessionByID(ctx, targetSessionKey, user.UserID); err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.NoContent(http.StatusOK)
+	}
+}
+
+// RevokeAllOtherSessions godoc
+// @Summary Revoke all other sessions
+// @Description Revoke all other sessions except current one
+// @Tags Auth
+// @Accept json
+// @Produce json
+// @Success 200 {string} string	"ok"
+// @Router /auth/sessions/all/others [delete]
+func (h *authHandlers) RevokeAllOtherSessions() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "authHandlers.RevokeAllOtherSessions")
+		defer span.Finish()
+
+		user, ok := c.Get("user").(*models.User)
+		if !ok {
+			utils.LogResponseError(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+			return utils.ErrResponseWithLog(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+		}
+
+		currentSessionID, ok := c.Get("sid").(string)
+		if !ok {
+			utils.LogResponseError(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+			return utils.ErrResponseWithLog(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
+		}
+
+		sessionList, err := h.sessUC.GetSessionsByUserID(ctx, user.UserID)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		for _, sess := range sessionList.Sessions {
+			if sess.SessionID != currentSessionID {
+				sessionKey := constructSessionKey(sess.SessionID)
+				if err := h.sessUC.DeleteSessionByID(ctx, sessionKey, user.UserID); err != nil {
+					utils.LogResponseError(c, h.logger, err)
+					return c.JSON(httpErrors.ErrorResponse(err))
+				}
+			}
+		}
+
+		return c.NoContent(http.StatusOK)
 	}
 }

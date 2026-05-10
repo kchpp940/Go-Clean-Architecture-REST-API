@@ -6,9 +6,11 @@ package mock
 
 import (
 	context "context"
+	reflect "reflect"
+
 	models "github.com/AleksK1NG/api-mc/internal/models"
 	gomock "github.com/golang/mock/gomock"
-	reflect "reflect"
+	uuid "github.com/google/uuid"
 )
 
 // MockSessRepository is a mock of SessRepository interface
@@ -76,4 +78,61 @@ func (m *MockSessRepository) DeleteByID(ctx context.Context, sessionID string) e
 func (mr *MockSessRepositoryMockRecorder) DeleteByID(ctx, sessionID interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteByID", reflect.TypeOf((*MockSessRepository)(nil).DeleteByID), ctx, sessionID)
+}
+
+// GetSessionsByUserID mocks base method
+func (m *MockSessRepository) GetSessionsByUserID(ctx context.Context, userID uuid.UUID) ([]*models.Session, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetSessionsByUserID", ctx, userID)
+	ret0, _ := ret[0].([]*models.Session)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetSessionsByUserID indicates an expected call of GetSessionsByUserID
+func (mr *MockSessRepositoryMockRecorder) GetSessionsByUserID(ctx, userID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetSessionsByUserID", reflect.TypeOf((*MockSessRepository)(nil).GetSessionsByUserID), ctx, userID)
+}
+
+// DeleteSessionByID mocks base method
+func (m *MockSessRepository) DeleteSessionByID(ctx context.Context, sessionID string, userID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteSessionByID", ctx, sessionID, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteSessionByID indicates an expected call of DeleteSessionByID
+func (mr *MockSessRepositoryMockRecorder) DeleteSessionByID(ctx, sessionID, userID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteSessionByID", reflect.TypeOf((*MockSessRepository)(nil).DeleteSessionByID), ctx, sessionID, userID)
+}
+
+// UpdateLastActiveTime mocks base method
+func (m *MockSessRepository) UpdateLastActiveTime(ctx context.Context, sessionID string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateLastActiveTime", ctx, sessionID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateLastActiveTime indicates an expected call of UpdateLastActiveTime
+func (mr *MockSessRepositoryMockRecorder) UpdateLastActiveTime(ctx, sessionID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateLastActiveTime", reflect.TypeOf((*MockSessRepository)(nil).UpdateLastActiveTime), ctx, sessionID)
+}
+
+// DeleteAllSessionsByUserID mocks base method
+func (m *MockSessRepository) DeleteAllSessionsByUserID(ctx context.Context, userID uuid.UUID) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAllSessionsByUserID", ctx, userID)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAllSessionsByUserID indicates an expected call of DeleteAllSessionsByUserID
+func (mr *MockSessRepositoryMockRecorder) DeleteAllSessionsByUserID(ctx, userID interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAllSessionsByUserID", reflect.TypeOf((*MockSessRepository)(nil).DeleteAllSessionsByUserID), ctx, userID)
 }

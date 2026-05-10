@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -12,8 +13,8 @@ import (
 
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/auth/mock"
-	sessMock "github.com/AleksK1NG/api-mc/internal/session/mock"
 	"github.com/AleksK1NG/api-mc/internal/models"
+	sessMock "github.com/AleksK1NG/api-mc/internal/session/mock"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
@@ -43,11 +44,11 @@ func TestMiddlewareManager_AuthSessionMiddleware_PasswordSanitized(t *testing.T)
 	userUID := uuid.New()
 	sessionID := uuid.New().String()
 	userWithPassword := &models.User{
-		UserID:   userUID,
-		Email:    "test@example.com",
-		Password: "sensitive_password_hash_should_not_be_exposed",
+		UserID:    userUID,
+		Email:     "test@example.com",
+		Password:  "sensitive_password_hash_should_not_be_exposed",
 		FirstName: "Test",
-		LastName: "User",
+		LastName:  "User",
 	}
 	sess := &models.Session{
 		SessionID: sessionID,
@@ -64,6 +65,7 @@ func TestMiddlewareManager_AuthSessionMiddleware_PasswordSanitized(t *testing.T)
 	c := e.NewContext(req, rec)
 
 	mockSessUC.EXPECT().GetSessionByID(gomock.Any(), gomock.Eq(sessionID)).Return(sess, nil)
+	mockSessUC.EXPECT().UpdateLastActiveTime(gomock.Any(), gomock.Eq(sessionID)).Return(nil).AnyTimes()
 	mockAuthUC.EXPECT().GetByID(gomock.Any(), gomock.Eq(userUID)).Return(userWithPassword, nil)
 
 	handlerCalled := false
@@ -94,6 +96,65 @@ func TestMiddlewareManager_AuthSessionMiddleware_PasswordSanitized(t *testing.T)
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
+func TestMiddlewareManager_AuthSessionMiddleware_UpdateLastActiveTime_FailureDoesNotBlockRequest(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockAuthUC := mock.NewMockUseCase(ctrl)
+	mockSessUC := sessMock.NewMockUCSession(ctrl)
+
+	cfg := &config.Config{
+		Session: config.Session{
+			Name: "session_id",
+		},
+		Logger: config.Logger{
+			Development: true,
+		},
+	}
+
+	apiLogger := logger.NewApiLogger(cfg)
+	apiLogger.InitLogger()
+	mw := NewMiddlewareManager(mockSessUC, mockAuthUC, cfg, []string{"*"}, apiLogger)
+
+	userUID := uuid.New()
+	sessionID := uuid.New().String()
+	user := &models.User{
+		UserID:  userUID,
+		Email:   "test@example.com",
+	}
+	sess := &models.Session{
+		SessionID: sessionID,
+		UserID:    userUID,
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/test", nil)
+	req.AddCookie(&http.Cookie{
+		Name:  cfg.Session.Name,
+		Value: sessionID,
+	})
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	updateErr := fmt.Errorf("redis connection error")
+	mockSessUC.EXPECT().GetSessionByID(gomock.Any(), gomock.Eq(sessionID)).Return(sess, nil)
+	mockSessUC.EXPECT().UpdateLastActiveTime(gomock.Any(), gomock.Eq(sessionID)).Return(updateErr).AnyTimes()
+	mockAuthUC.EXPECT().GetByID(gomock.Any(), gomock.Eq(userUID)).Return(user, nil)
+
+	handlerCalled := false
+	testHandler := func(c echo.Context) error {
+		handlerCalled = true
+		return c.NoContent(http.StatusOK)
+	}
+
+	err := mw.AuthSessionMiddleware(testHandler)(c)
+	require.NoError(t, err)
+	require.True(t, handlerCalled, "test handler should be called even if UpdateLastActiveTime fails")
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
 func TestMiddlewareManager_AuthJWTMiddleware_PasswordSanitized(t *testing.T) {
 	t.Parallel()
 
@@ -118,11 +179,11 @@ func TestMiddlewareManager_AuthJWTMiddleware_PasswordSanitized(t *testing.T) {
 
 	userUID := uuid.New()
 	userWithPassword := &models.User{
-		UserID:   userUID,
-		Email:    "test@example.com",
-		Password: "sensitive_password_hash_should_not_be_exposed",
+		UserID:    userUID,
+		Email:     "test@example.com",
+		Password:  "sensitive_password_hash_should_not_be_exposed",
 		FirstName: "Test",
-		LastName: "User",
+		LastName:  "User",
 	}
 
 	token, err := utils.GenerateJWTToken(userWithPassword, cfg)

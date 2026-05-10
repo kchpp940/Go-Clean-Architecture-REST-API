@@ -34,9 +34,9 @@ func (mw *MiddlewareManager) AuthSessionMiddleware(next echo.HandlerFunc) echo.H
 			return c.JSON(http.StatusUnauthorized, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
 		}
 
-		sid := cookie.Value
+		sessionKey := cookie.Value
 
-		sess, err := mw.sessUC.GetSessionByID(c.Request().Context(), cookie.Value)
+		sess, err := mw.sessUC.GetSessionByID(c.Request().Context(), sessionKey)
 		if err != nil {
 			mw.logger.Errorf("GetSessionByID RequestID: %s, CookieValue: %s, Error: %s",
 				utils.GetRequestID(c),
@@ -57,12 +57,21 @@ func (mw *MiddlewareManager) AuthSessionMiddleware(next echo.HandlerFunc) echo.H
 
 		user.SanitizePassword()
 
-		c.Set("sid", sid)
+		c.Set("sid", sess.SessionID)
 		c.Set("uid", sess.SessionID)
 		c.Set("user", user)
 
 		ctx := context.WithValue(c.Request().Context(), utils.UserCtxKey{}, user)
 		c.SetRequest(c.Request().WithContext(ctx))
+
+		go func() {
+			if err := mw.sessUC.UpdateLastActiveTime(context.Background(), sessionKey); err != nil {
+				mw.logger.Errorf("UpdateLastActiveTime RequestID: %s, Error: %s",
+					utils.GetRequestID(c),
+					err.Error(),
+				)
+			}
+		}()
 
 		mw.logger.Info(
 			"SessionMiddleware, RequestID: %s,  IP: %s, UserID: %s, CookieSessionID: %s",
