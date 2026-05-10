@@ -17,4 +17,7 @@ type UseCase interface {
 	Delete(ctx context.Context, commentID uuid.UUID) error
 	GetByID(ctx context.Context, commentID uuid.UUID) (*models.CommentBase, error)
 	GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error)
+	Approve(ctx context.Context, commentID uuid.UUID) (*models.Comment, error)
+	Reject(ctx context.Context, commentID uuid.UUID) (*models.Comment, error)
+	GetByAuthorID(ctx context.Context, query *utils.PaginationQuery) (*models.CommentsList, error)
 }

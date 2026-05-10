@@ -416,3 +416,193 @@ func TestCommentsUC_Create_DifferentNewsParent_BadRequest(t *testing.T) {
 	require.Nil(t, createdComment)
 	require.Contains(t, err.Error(), "different news")
 }
+
+func TestCommentsUC_Approve_AdminSuccess(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	commID := uuid.New()
+	adminRole := "admin"
+	adminUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &adminRole,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, adminUser)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Approve")
+	defer span.Finish()
+
+	approvedComm := &models.Comment{
+		CommentID: commID,
+		Status:    models.CommentStatusApproved,
+	}
+
+	mockCommRepo.EXPECT().UpdateStatus(ctxWithTrace, gomock.Eq(commID), gomock.Eq(models.CommentStatusApproved)).Return(approvedComm, nil)
+
+	result, err := commUC.Approve(ctx, commID)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, models.CommentStatusApproved, result.Status)
+}
+
+func TestCommentsUC_Approve_NonAdminForbidden(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	commID := uuid.New()
+	userRole := "user"
+	normalUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &userRole,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, normalUser)
+
+	result, err := commUC.Approve(ctx, commID)
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.Contains(t, err.Error(), "Forbidden")
+}
+
+func TestCommentsUC_Reject_AdminSuccess(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	commID := uuid.New()
+	adminRole := "admin"
+	adminUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &adminRole,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, adminUser)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.Reject")
+	defer span.Finish()
+
+	rejectedComm := &models.Comment{
+		CommentID: commID,
+		Status:    models.CommentStatusRejected,
+	}
+
+	mockCommRepo.EXPECT().UpdateStatus(ctxWithTrace, gomock.Eq(commID), gomock.Eq(models.CommentStatusRejected)).Return(rejectedComm, nil)
+
+	result, err := commUC.Reject(ctx, commID)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, models.CommentStatusRejected, result.Status)
+}
+
+func TestCommentsUC_Reject_NonAdminForbidden(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	commID := uuid.New()
+	userRole := "user"
+	normalUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &userRole,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, normalUser)
+
+	result, err := commUC.Reject(ctx, commID)
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.Contains(t, err.Error(), "Forbidden")
+}
+
+func TestCommentsUC_GetByAuthorID_Success(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	authorID := uuid.New()
+	user := &models.User{
+		UserID: authorID,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.GetByAuthorID")
+	defer span.Finish()
+
+	query := &utils.PaginationQuery{
+		Size: 10,
+		Page: 1,
+	}
+
+	commentsList := &models.CommentsList{
+		TotalCount: 5,
+		Comments: []*models.CommentBase{
+			{Status: models.CommentStatusPending},
+			{Status: models.CommentStatusApproved},
+		},
+	}
+
+	mockCommRepo.EXPECT().GetByAuthorID(ctxWithTrace, gomock.Eq(authorID), query).Return(commentsList, nil)
+
+	result, err := commUC.GetByAuthorID(ctx, query)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, 5, result.TotalCount)
+}
+
+func TestCommentsUC_GetByAuthorID_Unauthorized(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommRepo := mock.NewMockRepository(ctrl)
+	commUC := NewCommentsUseCase(nil, mockCommRepo, apiLogger)
+
+	ctx := context.Background()
+
+	query := &utils.PaginationQuery{
+		Size: 10,
+		Page: 1,
+	}
+
+	result, err := commUC.GetByAuthorID(ctx, query)
+	require.Error(t, err)
+	require.Nil(t, result)
+	require.Contains(t, err.Error(), "Unauthorized")
+}
+
+func TestCommentStatus_IsValid(t *testing.T) {
+	t.Parallel()
+
+	require.True(t, models.CommentStatusPending.IsValid())
+	require.True(t, models.CommentStatusApproved.IsValid())
+	require.True(t, models.CommentStatusRejected.IsValid())
+	require.False(t, models.CommentStatus("invalid").IsValid())
+}

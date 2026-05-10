@@ -716,6 +716,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 		AuthorID:  uuid.New(),
 		Author:    "Root Author",
 		Message:   "This is a root comment",
+		Status:    models.CommentStatusApproved,
 		Replies: []*models.CommentBase{
 			{
 				CommentID: replyCommentID,
@@ -723,6 +724,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 				ParentID:  &rootCommentID,
 				Author:    "Reply Author",
 				Message:   "This is a reply",
+				Status:    models.CommentStatusApproved,
 			},
 		},
 	}
@@ -751,6 +753,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 	rootComm := response.Comments[0]
 	require.Equal(t, rootCommentID, rootComm.CommentID)
 	require.Nil(t, rootComm.ParentID, "Root comment should not have parent_id")
+	require.Equal(t, models.CommentStatusApproved, rootComm.Status, "Public comments should be approved")
 
 	require.NotNil(t, rootComm.Replies, "Root comment should have replies")
 	require.Len(t, rootComm.Replies, 1)
@@ -759,4 +762,214 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 	require.Equal(t, replyCommentID, reply.CommentID)
 	require.NotNil(t, reply.ParentID, "Reply should have parent_id")
 	require.Equal(t, rootCommentID, *reply.ParentID)
+	require.Equal(t, models.CommentStatusApproved, reply.Status, "Public replies should be approved")
+}
+
+func TestCommentsHandlers_Approve(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.Approve()
+
+	commentID := uuid.New()
+	adminRole := "admin"
+	adminUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &adminRole,
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments/"+commentID.String()+"/approve", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, adminUser)
+	req = req.WithContext(ctxWithValue)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("comment_id")
+	c.SetParamValues(commentID.String())
+
+	approvedComment := &models.Comment{
+		CommentID: commentID,
+		Status:    models.CommentStatusApproved,
+	}
+
+	mockCommUC.EXPECT().Approve(gomock.Any(), gomock.Eq(commentID)).Return(approvedComment, nil)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.Comment
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, commentID, response.CommentID)
+	require.Equal(t, models.CommentStatusApproved, response.Status)
+}
+
+func TestCommentsHandlers_Reject(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.Reject()
+
+	commentID := uuid.New()
+	adminRole := "admin"
+	adminUser := &models.User{
+		UserID: uuid.New(),
+		Role:   &adminRole,
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments/"+commentID.String()+"/reject", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, adminUser)
+	req = req.WithContext(ctxWithValue)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+	c.SetParamNames("comment_id")
+	c.SetParamValues(commentID.String())
+
+	rejectedComment := &models.Comment{
+		CommentID: commentID,
+		Status:    models.CommentStatusRejected,
+	}
+
+	mockCommUC.EXPECT().Reject(gomock.Any(), gomock.Eq(commentID)).Return(rejectedComment, nil)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.Comment
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, commentID, response.CommentID)
+	require.Equal(t, models.CommentStatusRejected, response.Status)
+}
+
+func TestCommentsHandlers_GetByAuthorID(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.GetByAuthorID()
+
+	userID := uuid.New()
+	user := &models.User{
+		UserID: userID,
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/comments/mine", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+	req = req.WithContext(ctxWithValue)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockCommentsList := &models.CommentsList{
+		TotalCount: 2,
+		TotalPages: 1,
+		Page:       1,
+		Size:       10,
+		HasMore:    false,
+		Comments: []*models.CommentBase{
+			{Status: models.CommentStatusPending},
+			{Status: models.CommentStatusApproved},
+		},
+	}
+
+	mockCommUC.EXPECT().GetByAuthorID(gomock.Any(), gomock.Any()).Return(mockCommentsList, nil)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.CommentsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 2, response.TotalCount)
+	require.Len(t, response.Comments, 2)
+}
+
+func TestCommentsHandlers_Create_CommentHasPendingStatus(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newCommentsTestLogger()
+	mockCommUC := mock.NewMockUseCase(ctrl)
+
+	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
+	handlerFunc := commHandlers.Create()
+
+	userID := uuid.New()
+	newsUID := uuid.New()
+	type CreateCommentReq struct {
+		NewsID  uuid.UUID `json:"news_id"`
+		Message string    `json:"message"`
+	}
+	reqBody := &CreateCommentReq{
+		NewsID:  newsUID,
+		Message: "this is a valid comment message",
+	}
+
+	buf, err := converter.AnyToBytesBuffer(reqBody)
+	require.NoError(t, err)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/comments", strings.NewReader(buf.String()))
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	res := httptest.NewRecorder()
+	u := &models.User{
+		UserID: userID,
+	}
+	ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, u)
+	req = req.WithContext(ctxWithValue)
+
+	e := echo.New()
+	ctx := e.NewContext(req, res)
+
+	mockComm := &models.Comment{
+		CommentID: uuid.New(),
+		AuthorID:  userID,
+		NewsID:    newsUID,
+		Message:   "this is a valid comment message",
+		Status:    models.CommentStatusPending,
+	}
+
+	mockCommUC.EXPECT().Create(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(_ context.Context, c *models.Comment) (*models.Comment, error) {
+			require.Equal(t, userID, c.AuthorID)
+			require.Equal(t, newsUID, c.NewsID)
+			require.Equal(t, "this is a valid comment message", c.Message)
+			return mockComm, nil
+		},
+	)
+
+	err = handlerFunc(ctx)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusCreated, res.Code)
+
+	var response models.Comment
+	err = json.Unmarshal(res.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, models.CommentStatusPending, response.Status, "Newly created comments should have pending status")
 }
