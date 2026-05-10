@@ -3,8 +3,6 @@ package repository
 import (
 	"context"
 	"database/sql"
-	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
@@ -104,60 +102,16 @@ func (r *newsRepo) Delete(ctx context.Context, newsID uuid.UUID) error {
 	return nil
 }
 
-// buildWhereClause - 动态构建 WHERE 子句
-func (r *newsRepo) buildWhereClause(query *models.NewsQuery) (string, []interface{}) {
-	var conditions []string
-	var args []interface{}
-	argIndex := 1
-
-	if query.Category != nil && *query.Category != "" {
-		conditions = append(conditions, fmt.Sprintf("category = $%d", argIndex))
-		args = append(args, *query.Category)
-		argIndex++
-	}
-
-	if query.AuthorID != nil {
-		conditions = append(conditions, fmt.Sprintf("author_id = $%d", argIndex))
-		args = append(args, *query.AuthorID)
-		argIndex++
-	}
-
-	if query.Keyword != nil && *query.Keyword != "" {
-		conditions = append(conditions, fmt.Sprintf("(title ILIKE $%d OR content ILIKE $%d)", argIndex, argIndex))
-		args = append(args, "%"+*query.Keyword+"%")
-		argIndex++
-	}
-
-	if query.CreateFrom != nil {
-		conditions = append(conditions, fmt.Sprintf("created_at >= $%d", argIndex))
-		args = append(args, *query.CreateFrom)
-		argIndex++
-	}
-
-	if query.CreateTo != nil {
-		conditions = append(conditions, fmt.Sprintf("created_at <= $%d", argIndex))
-		args = append(args, *query.CreateTo)
-		argIndex++
-	}
-
-	whereClause := ""
-	if len(conditions) > 0 {
-		whereClause = " AND " + strings.Join(conditions, " AND ")
-	}
-
-	return whereClause, args
-}
-
 // Get news with filters and stable sorting
 func (r *newsRepo) GetNews(ctx context.Context, query *models.NewsQuery) (*models.NewsList, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "newsRepo.GetNews")
 	defer span.Finish()
 
-	whereClause, args := r.buildWhereClause(query)
+	qb := NewNewsQueryBuilder().BuildFromQuery(query)
 
-	countQuery := baseCountQuery + whereClause
+	countQuery, countArgs := qb.BuildCountQuery(baseCountQuery)
 	var totalCount int
-	if err := r.db.GetContext(ctx, &totalCount, countQuery, args...); err != nil {
+	if err := r.db.GetContext(ctx, &totalCount, countQuery, countArgs...); err != nil {
 		return nil, errors.Wrap(err, "newsRepo.GetNews.GetContext.totalCount")
 	}
 
@@ -173,10 +127,8 @@ func (r *newsRepo) GetNews(ctx context.Context, query *models.NewsQuery) (*model
 	}
 
 	offset := (query.Page - 1) * query.Size
-	offsetIdx := len(args) + 1
-	limitIdx := len(args) + 2
-	listQuery := baseListQuery + whereClause + orderByClause + fmt.Sprintf(" OFFSET $%d LIMIT $%d", offsetIdx, limitIdx)
-	listArgs := append(args, offset, query.Size)
+	qb.WithOffset(offset).WithLimit(query.Size)
+	listQuery, listArgs := qb.BuildListQuery(baseListQuery, orderByClause)
 
 	var newsList = make([]*models.News, 0, query.Size)
 	rows, err := r.db.QueryxContext(ctx, listQuery, listArgs...)
