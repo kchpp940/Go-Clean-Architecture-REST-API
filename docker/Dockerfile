@@ -13,8 +13,6 @@ RUN go mod download
 # Intermediate stage: Build the binary
 FROM golang:1.16-alpine as runner
 
-RUN apk add --no-cache curl
-
 COPY --from=builder ./app ./app
 
 RUN go get github.com/githubnemo/CompileDaemon

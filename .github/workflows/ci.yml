@@ -1,0 +1,474 @@
+name: CI Pipeline
+
+on:
+  push:
+    branches: [ master ]
+  pull_request:
+    branches: [ master ]
+
+env:
+  GO_VERSION: "1.15"
+  GO111MODULE: "on"
+  CGO_ENABLED: "0"
+
+jobs:
+  setup:
+    name: Setup and Cache
+    runs-on: ubuntu-latest
+    outputs:
+      modules: ${{ steps.set-modules.outputs.modules }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Cache Go modules
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Download dependencies
+        run: go mod download
+
+      - name: Set modules list
+        id: set-modules
+        run: |
+          modules=$(go list -m -json all | jq -r '.Path' | grep -E "^github.com/AleksK1NG/api-mc/")
+          if [ -z "$modules" ]; then
+            modules='["."]'
+          else
+            modules=$(echo "$modules" | jq -R -s -c 'split("\n") | map(select(length > 0))')
+          fi
+          echo "modules=$modules" >> $GITHUB_OUTPUT
+
+  static-checks:
+    name: Static Checks
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Run gofmt
+        run: |
+          echo "::group::Running gofmt check"
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "::error::The following files are not properly formatted:"
+            echo "$files"
+            echo ""
+            echo "Please run 'gofmt -w .' to fix formatting issues."
+            exit 1
+          fi
+          echo "All files are properly formatted."
+          echo "::endgroup::"
+
+      - name: Run go vet
+        run: |
+          echo "::group::Running go vet"
+          packages=$(go list ./...)
+          if ! go vet $packages; then
+            echo "::error::go vet found issues"
+            exit 1
+          fi
+          echo "go vet passed successfully."
+          echo "::endgroup::"
+
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Build application
+        run: |
+          echo "::group::Building application"
+          if ! go build -v ./...; then
+            echo "::error::Build failed"
+            exit 1
+          fi
+          echo "Build completed successfully."
+          echo "::endgroup::"
+
+  unit-tests:
+    name: Unit Tests
+    runs-on: ubuntu-latest
+    needs: [static-checks, build]
+    strategy:
+      fail-fast: false
+      matrix:
+        module:
+          - path: ./internal/auth/...
+            name: auth
+          - path: ./internal/comments/...
+            name: comments
+          - path: ./internal/news/...
+            name: news
+          - path: ./internal/session/...
+            name: session
+          - path: ./internal/middleware/...
+            name: middleware
+          - path: ./internal/server/...
+            name: server
+          - path: ./pkg/...
+            name: pkg
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Run unit tests for ${{ matrix.module.name }}
+        run: |
+          echo "::group::Running unit tests for module: ${{ matrix.module.name }}"
+          echo "Testing packages: ${{ matrix.module.path }}"
+          
+          if ! go test -v -coverprofile=coverage-${{ matrix.module.name }}.out ${{ matrix.module.path }}; then
+            echo "::error::Unit tests failed for module: ${{ matrix.module.name }}"
+            exit 1
+          fi
+          
+          echo "Unit tests passed for module: ${{ matrix.module.name }}"
+          echo "::endgroup::"
+
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: coverage-${{ matrix.module.name }}
+          path: coverage-${{ matrix.module.name }}.out
+          retention-days: 7
+
+  migration-checks:
+    name: Migration Checks
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Check migration files structure
+        run: |
+          echo "::group::Checking migration files structure"
+          
+          migrations_dir="./migrations"
+          
+          if [ ! -d "$migrations_dir" ]; then
+            echo "::error::Migrations directory not found: $migrations_dir"
+            exit 1
+          fi
+          
+          echo "Found migrations directory: $migrations_dir"
+          
+          up_files=$(ls -1 "$migrations_dir"/*.up.sql 2>/dev/null | sort)
+          down_files=$(ls -1 "$migrations_dir"/*.down.sql 2>/dev/null | sort)
+          
+          up_count=$(echo "$up_files" | grep -c . || echo 0)
+          down_count=$(echo "$down_files" | grep -c . || echo 0)
+          
+          echo "Found $up_count up migration files"
+          echo "Found $down_count down migration files"
+          
+          if [ "$up_count" -ne "$down_count" ]; then
+            echo "::error::Mismatch between up and down migration files"
+            echo "Up files: $up_files"
+            echo "Down files: $down_files"
+            exit 1
+          fi
+          
+          for up_file in $up_files; do
+            base_name=$(basename "$up_file" .up.sql)
+            down_file="$migrations_dir/${base_name}.down.sql"
+            
+            if [ ! -f "$down_file" ]; then
+              echo "::error::Missing down migration file for: $up_file"
+              exit 1
+            fi
+            
+            echo "✓ Validated migration pair: ${base_name}"
+          done
+          
+          echo "All migration files have matching up/down pairs."
+          echo "::endgroup::"
+
+      - name: Run migration verification tests
+        run: |
+          echo "::group::Running migration verification tests"
+          
+          if ! go test -v ./migrations/...; then
+            echo "::error::Migration verification tests failed"
+            exit 1
+          fi
+          
+          echo "Migration verification tests passed successfully."
+          echo "::endgroup::"
+
+  mock-consistency-checks:
+    name: Mock Consistency Checks
+    runs-on: ubuntu-latest
+    needs: setup
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: false
+
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/go/pkg/mod
+            ~/.cache/go-build
+          key: ${{ runner.os }}-go-${{ env.GO_VERSION }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: |
+            ${{ runner.os }}-go-${{ env.GO_VERSION }}-
+
+      - name: Install mockgen
+        run: |
+          echo "::group::Installing mockgen"
+          go install github.com/golang/mock/mockgen@v1.4.4
+          export PATH=$PATH:$(go env GOPATH)/bin
+          mockgen -version
+          echo "::endgroup::"
+
+      - name: Check mock files freshness
+        run: |
+          echo "::group::Checking mock files freshness"
+          
+          export PATH=$PATH:$(go env GOPATH)/bin
+          
+          mock_dirs=(
+            "./internal/auth"
+            "./internal/comments"
+            "./internal/news"
+            "./internal/session"
+          )
+          
+          has_diff=false
+          
+          for dir in "${mock_dirs[@]}"; do
+            if [ ! -d "$dir" ]; then
+              echo "Warning: Directory not found: $dir"
+              continue
+            fi
+            
+            echo "Checking directory: $dir"
+            
+            mock_subdir="$dir/mock"
+            
+            if [ ! -d "$mock_subdir" ]; then
+              echo "Warning: Mock directory not found: $mock_subdir"
+              continue
+            fi
+            
+            original_mocks=$(find "$mock_subdir" -name "*_mock.go" -type f | sort)
+            
+            if [ -z "$original_mocks" ]; then
+              echo "Warning: No mock files found in $mock_subdir"
+              continue
+            fi
+            
+            temp_dir=$(mktemp -d)
+            
+            for mock_file in $original_mocks; do
+              cp "$mock_file" "$temp_dir/"
+            done
+            
+            go generate "./${dir#./}/..."
+            
+            regenerated_mocks=$(find "$mock_subdir" -name "*_mock.go" -type f | sort)
+            
+            if [ "$original_mocks" != "$regenerated_mocks" ]; then
+              echo "::error::Mock file list mismatch in $dir"
+              echo "Original: $original_mocks"
+              echo "Regenerated: $regenerated_mocks"
+              has_diff=true
+              continue
+            fi
+            
+            for mock_file in $original_mocks; do
+              base_name=$(basename "$mock_file")
+              original="$temp_dir/$base_name"
+              regenerated="$mock_file"
+              
+              if ! diff -q "$original" "$regenerated" > /dev/null 2>&1; then
+                echo "::error::Mock file is out of date: $mock_file"
+                echo ""
+                echo "Differences:"
+                diff -u "$original" "$regenerated" || true
+                echo ""
+                echo "Please run 'go generate ./...' to update mock files."
+                has_diff=true
+              else
+                echo "✓ Mock file is up to date: $base_name"
+              fi
+            done
+            
+            for mock_file in $original_mocks; do
+              base_name=$(basename "$mock_file")
+              cp "$temp_dir/$base_name" "$mock_file"
+            done
+            
+            rm -rf "$temp_dir"
+          done
+          
+          if [ "$has_diff" = true ]; then
+            echo "::error::Some mock files are out of date."
+            exit 1
+          fi
+          
+          echo "All mock files are up to date."
+          echo "::endgroup::"
+
+      - name: Validate mock files syntax
+        run: |
+          echo "::group::Validating mock files syntax"
+          
+          mock_files=$(find ./internal -name "*_mock.go" -type f | sort)
+          
+          if [ -z "$mock_files" ]; then
+            echo "Warning: No mock files found"
+            echo "::endgroup::"
+            exit 0
+          fi
+          
+          echo "Found mock files:"
+          echo "$mock_files"
+          
+          for mock_file in $mock_files; do
+            echo "::group::Validating: $(basename $mock_file)"
+            
+            if ! go build -o /dev/null "$mock_file"; then
+              echo "::error::Mock file failed to compile: $mock_file"
+              exit 1
+            fi
+            
+            if ! go vet "$mock_file"; then
+              echo "::error::Mock file failed go vet: $mock_file"
+              exit 1
+            fi
+            
+            echo "✓ Mock file is valid: $(basename $mock_file)"
+            echo "::endgroup::"
+          done
+          
+          echo "All mock files are valid."
+          echo "::endgroup::"
+
+  summary:
+    name: CI Summary
+    runs-on: ubuntu-latest
+    needs: [static-checks, build, unit-tests, migration-checks, mock-consistency-checks]
+    if: always()
+    steps:
+      - name: Check all jobs status
+        run: |
+          echo "::group::CI Pipeline Summary"
+          
+          echo "Checking all jobs status..."
+          
+          static_checks="${{ needs.static-checks.result }}"
+          build="${{ needs.build.result }}"
+          unit_tests="${{ needs.unit-tests.result }}"
+          migration_checks="${{ needs.migration-checks.result }}"
+          mock_checks="${{ needs.mock-consistency-checks.result }}"
+          
+          echo "Static Checks: $static_checks"
+          echo "Build: $build"
+          echo "Unit Tests: $unit_tests"
+          echo "Migration Checks: $migration_checks"
+          echo "Mock Consistency Checks: $mock_checks"
+          
+          if [ "$static_checks" = "success" ] && \
+             [ "$build" = "success" ] && \
+             [ "$unit_tests" = "success" ] && \
+             [ "$migration_checks" = "success" ] && \
+             [ "$mock_checks" = "success" ]; then
+            echo "✅ All CI checks passed successfully!"
+            echo "::endgroup::"
+            exit 0
+          else
+            echo "❌ Some CI checks failed. Please review the failing jobs."
+            echo "::endgroup::"
+            exit 1
+          fi
