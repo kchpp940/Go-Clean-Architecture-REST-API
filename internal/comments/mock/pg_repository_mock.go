@@ -67,6 +67,21 @@ func (mr *MockRepositoryMockRecorder) Update(ctx, comment interface{}) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockRepository)(nil).Update), ctx, comment)
 }
 
+// UpdateStatus mocks base method
+func (m *MockRepository) UpdateStatus(ctx context.Context, commentID uuid.UUID, status models.CommentStatus) (*models.Comment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateStatus", ctx, commentID, status)
+	ret0, _ := ret[0].(*models.Comment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateStatus indicates an expected call of UpdateStatus
+func (mr *MockRepositoryMockRecorder) UpdateStatus(ctx, commentID, status interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockRepository)(nil).UpdateStatus), ctx, commentID, status)
+}
+
 // Delete mocks base method
 func (m *MockRepository) Delete(ctx context.Context, commentID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -96,7 +111,7 @@ func (mr *MockRepositoryMockRecorder) GetByID(ctx, commentID interface{}) *gomoc
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockRepository)(nil).GetByID), ctx, commentID)
 }
 
-// GetByID mocks base method
+// GetCommentWithParentByID mocks base method
 func (m *MockRepository) GetCommentWithParentByID(ctx context.Context, commentID uuid.UUID) (*comments.CommentWithParent, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetCommentWithParentByID", ctx, commentID)
@@ -111,17 +126,47 @@ func (mr *MockRepositoryMockRecorder) GetCommentWithParentByID(ctx, commentID in
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCommentWithParentByID", reflect.TypeOf((*MockRepository)(nil).GetCommentWithParentByID), ctx, commentID)
 }
 
-// GetAllByNewsID mocks base method
-func (m *MockRepository) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+// GetPublicCommentsByNewsID mocks base method
+func (m *MockRepository) GetPublicCommentsByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAllByNewsID", ctx, newsID, query)
+	ret := m.ctrl.Call(m, "GetPublicCommentsByNewsID", ctx, newsID, query)
 	ret0, _ := ret[0].(*models.CommentsList)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GetAllByNewsID indicates an expected call of GetAllByNewsID
-func (mr *MockRepositoryMockRecorder) GetAllByNewsID(ctx, newsID, query interface{}) *gomock.Call {
+// GetPublicCommentsByNewsID indicates an expected call of GetPublicCommentsByNewsID
+func (mr *MockRepositoryMockRecorder) GetPublicCommentsByNewsID(ctx, newsID, query interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllByNewsID", reflect.TypeOf((*MockRepository)(nil).GetAllByNewsID), ctx, newsID, query)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPublicCommentsByNewsID", reflect.TypeOf((*MockRepository)(nil).GetPublicCommentsByNewsID), ctx, newsID, query)
+}
+
+// GetCommentsByAuthor mocks base method
+func (m *MockRepository) GetCommentsByAuthor(ctx context.Context, authorID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCommentsByAuthor", ctx, authorID, query)
+	ret0, _ := ret[0].(*models.CommentsList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCommentsByAuthor indicates an expected call of GetCommentsByAuthor
+func (mr *MockRepositoryMockRecorder) GetCommentsByAuthor(ctx, authorID, query interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCommentsByAuthor", reflect.TypeOf((*MockRepository)(nil).GetCommentsByAuthor), ctx, authorID, query)
+}
+
+// GetAllCommentsForAdmin mocks base method
+func (m *MockRepository) GetAllCommentsForAdmin(ctx context.Context, query *comments.CommentQuery) (*models.CommentsList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAllCommentsForAdmin", ctx, query)
+	ret0, _ := ret[0].(*models.CommentsList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAllCommentsForAdmin indicates an expected call of GetAllCommentsForAdmin
+func (mr *MockRepositoryMockRecorder) GetAllCommentsForAdmin(ctx, query interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllCommentsForAdmin", reflect.TypeOf((*MockRepository)(nil).GetAllCommentsForAdmin), ctx, query)
 }

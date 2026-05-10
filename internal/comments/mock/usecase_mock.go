@@ -6,6 +6,7 @@ package mock
 
 import (
 	context "context"
+	comments "github.com/AleksK1NG/api-mc/internal/comments"
 	models "github.com/AleksK1NG/api-mc/internal/models"
 	utils "github.com/AleksK1NG/api-mc/pkg/utils"
 	gomock "github.com/golang/mock/gomock"
@@ -66,6 +67,21 @@ func (mr *MockUseCaseMockRecorder) Update(ctx, comment interface{}) *gomock.Call
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Update", reflect.TypeOf((*MockUseCase)(nil).Update), ctx, comment)
 }
 
+// UpdateStatus mocks base method
+func (m *MockUseCase) UpdateStatus(ctx context.Context, commentID uuid.UUID, status models.CommentStatus) (*models.Comment, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateStatus", ctx, commentID, status)
+	ret0, _ := ret[0].(*models.Comment)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// UpdateStatus indicates an expected call of UpdateStatus
+func (mr *MockUseCaseMockRecorder) UpdateStatus(ctx, commentID, status interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateStatus", reflect.TypeOf((*MockUseCase)(nil).UpdateStatus), ctx, commentID, status)
+}
+
 // Delete mocks base method
 func (m *MockUseCase) Delete(ctx context.Context, commentID uuid.UUID) error {
 	m.ctrl.T.Helper()
@@ -95,17 +111,47 @@ func (mr *MockUseCaseMockRecorder) GetByID(ctx, commentID interface{}) *gomock.C
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetByID", reflect.TypeOf((*MockUseCase)(nil).GetByID), ctx, commentID)
 }
 
-// GetAllByNewsID mocks base method
-func (m *MockUseCase) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+// GetPublicCommentsByNewsID mocks base method
+func (m *MockUseCase) GetPublicCommentsByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetAllByNewsID", ctx, newsID, query)
+	ret := m.ctrl.Call(m, "GetPublicCommentsByNewsID", ctx, newsID, query)
 	ret0, _ := ret[0].(*models.CommentsList)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
-// GetAllByNewsID indicates an expected call of GetAllByNewsID
-func (mr *MockUseCaseMockRecorder) GetAllByNewsID(ctx, newsID, query interface{}) *gomock.Call {
+// GetPublicCommentsByNewsID indicates an expected call of GetPublicCommentsByNewsID
+func (mr *MockUseCaseMockRecorder) GetPublicCommentsByNewsID(ctx, newsID, query interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllByNewsID", reflect.TypeOf((*MockUseCase)(nil).GetAllByNewsID), ctx, newsID, query)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetPublicCommentsByNewsID", reflect.TypeOf((*MockUseCase)(nil).GetPublicCommentsByNewsID), ctx, newsID, query)
+}
+
+// GetCommentsByAuthor mocks base method
+func (m *MockUseCase) GetCommentsByAuthor(ctx context.Context, authorID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetCommentsByAuthor", ctx, authorID, query)
+	ret0, _ := ret[0].(*models.CommentsList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetCommentsByAuthor indicates an expected call of GetCommentsByAuthor
+func (mr *MockUseCaseMockRecorder) GetCommentsByAuthor(ctx, authorID, query interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetCommentsByAuthor", reflect.TypeOf((*MockUseCase)(nil).GetCommentsByAuthor), ctx, authorID, query)
+}
+
+// GetAllCommentsForAdmin mocks base method
+func (m *MockUseCase) GetAllCommentsForAdmin(ctx context.Context, query *comments.CommentQuery) (*models.CommentsList, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAllCommentsForAdmin", ctx, query)
+	ret0, _ := ret[0].(*models.CommentsList)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAllCommentsForAdmin indicates an expected call of GetAllCommentsForAdmin
+func (mr *MockUseCaseMockRecorder) GetAllCommentsForAdmin(ctx, query interface{}) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAllCommentsForAdmin", reflect.TypeOf((*MockUseCase)(nil).GetAllCommentsForAdmin), ctx, query)
 }

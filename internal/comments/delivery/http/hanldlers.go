@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
@@ -15,27 +16,16 @@ import (
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
 
-// Comments handlers
 type commentsHandlers struct {
 	cfg    *config.Config
 	comUC  comments.UseCase
 	logger logger.Logger
 }
 
-// NewCommentsHandlers Comments handlers constructor
 func NewCommentsHandlers(cfg *config.Config, comUC comments.UseCase, logger logger.Logger) comments.Handlers {
 	return &commentsHandlers{cfg: cfg, comUC: comUC, logger: logger}
 }
 
-// Create
-// @Summary Create new comment
-// @Description create new comment
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Success 201 {object} models.Comment
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments [post]
 func (h *commentsHandlers) Create() echo.HandlerFunc {
 	type CreateComment struct {
 		NewsID   uuid.UUID  `json:"news_id" db:"news_id" validate:"required"`
@@ -75,16 +65,6 @@ func (h *commentsHandlers) Create() echo.HandlerFunc {
 	}
 }
 
-// Update
-// @Summary Update comment
-// @Description update new comment
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "comment_id"
-// @Success 200 {object} models.Comment
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/{id} [put]
 func (h *commentsHandlers) Update() echo.HandlerFunc {
 	type UpdateComment struct {
 		Message string `json:"message" db:"message" validate:"required,gte=0"`
@@ -120,16 +100,36 @@ func (h *commentsHandlers) Update() echo.HandlerFunc {
 	}
 }
 
-// Delete
-// @Summary Delete comment
-// @Description delete comment
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "comment_id"
-// @Success 200 {string} string	"ok"
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/{id} [delete]
+func (h *commentsHandlers) UpdateStatus() echo.HandlerFunc {
+	type UpdateStatusRequest struct {
+		Status models.CommentStatus `json:"status" validate:"required,oneof=pending approved rejected"`
+	}
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.UpdateStatus")
+		defer span.Finish()
+
+		commID, err := uuid.Parse(c.Param("comment_id"))
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		req := &UpdateStatusRequest{}
+		if err = utils.SanitizeRequest(c, req); err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		updatedComment, err := h.comUC.UpdateStatus(ctx, commID, req.Status)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.JSON(http.StatusOK, updatedComment)
+	}
+}
+
 func (h *commentsHandlers) Delete() echo.HandlerFunc {
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Delete")
@@ -150,16 +150,6 @@ func (h *commentsHandlers) Delete() echo.HandlerFunc {
 	}
 }
 
-// GetByID
-// @Summary Get comment
-// @Description Get comment by id
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "comment_id"
-// @Success 200 {object} models.Comment
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/{id} [get]
 func (h *commentsHandlers) GetByID() echo.HandlerFunc {
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetByID")
@@ -181,22 +171,9 @@ func (h *commentsHandlers) GetByID() echo.HandlerFunc {
 	}
 }
 
-// GetAllByNewsID
-// @Summary Get comments by news
-// @Description Get all comment by news id
-// @Tags Comments
-// @Accept  json
-// @Produce  json
-// @Param id path int true "news_id"
-// @Param page query int false "page number" Format(page)
-// @Param size query int false "number of elements per page" Format(size)
-// @Param orderBy query int false "filter name" Format(orderBy)
-// @Success 200 {object} models.CommentsList
-// @Failure 500 {object} httpErrors.RestErr
-// @Router /comments/byNewsId/{id} [get]
-func (h *commentsHandlers) GetAllByNewsID() echo.HandlerFunc {
+func (h *commentsHandlers) GetPublicByNewsID() echo.HandlerFunc {
 	return func(c echo.Context) error {
-		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetAllByNewsID")
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetPublicByNewsID")
 		defer span.Finish()
 
 		newsID, err := uuid.Parse(c.Param("news_id"))
@@ -211,7 +188,87 @@ func (h *commentsHandlers) GetAllByNewsID() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		commentsList, err := h.comUC.GetAllByNewsID(ctx, newsID, pq)
+		commentsList, err := h.comUC.GetPublicCommentsByNewsID(ctx, newsID, pq)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.JSON(http.StatusOK, commentsList)
+	}
+}
+
+func (h *commentsHandlers) GetMine() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetMine")
+		defer span.Finish()
+
+		user, err := utils.GetUserFromCtx(ctx)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		pq, err := utils.GetPaginationFromCtx(c)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		commentsList, err := h.comUC.GetCommentsByAuthor(ctx, user.UserID, pq)
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		return c.JSON(http.StatusOK, commentsList)
+	}
+}
+
+func (h *commentsHandlers) GetAllForAdmin() echo.HandlerFunc {
+	return func(c echo.Context) error {
+		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.GetAllForAdmin")
+		defer span.Finish()
+
+		page := 1
+		size := 10
+
+		if pageStr := c.QueryParam("page"); pageStr != "" {
+			if p, err := strconv.Atoi(pageStr); err == nil && p > 0 {
+				page = p
+			}
+		}
+		if sizeStr := c.QueryParam("size"); sizeStr != "" {
+			if s, err := strconv.Atoi(sizeStr); err == nil && s > 0 {
+				size = s
+			}
+		}
+
+		query := &comments.CommentQuery{
+			Page: page,
+			Size: size,
+		}
+
+		if newsIDStr := c.QueryParam("news_id"); newsIDStr != "" {
+			if newsID, err := uuid.Parse(newsIDStr); err == nil {
+				query.NewsID = &newsID
+			}
+		}
+
+		if authorIDStr := c.QueryParam("author_id"); authorIDStr != "" {
+			if authorID, err := uuid.Parse(authorIDStr); err == nil {
+				query.AuthorID = &authorID
+			}
+		}
+
+		if statusStr := c.QueryParam("status"); statusStr != "" {
+			status := models.CommentStatus(statusStr)
+			if status.IsValid() {
+				query.Status = &status
+			}
+		}
+
+		commentsList, err := h.comUC.GetAllCommentsForAdmin(ctx, query)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))

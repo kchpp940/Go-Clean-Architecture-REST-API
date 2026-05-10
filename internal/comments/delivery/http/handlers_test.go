@@ -249,7 +249,7 @@ func TestCommentsHandlers_Delete(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_DefaultPagination(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_DefaultPagination(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -259,7 +259,7 @@ func TestCommentsHandlers_GetAllByNewsID_DefaultPagination(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -280,7 +280,7 @@ func TestCommentsHandlers_GetAllByNewsID_DefaultPagination(t *testing.T) {
 		Comments:   []*models.CommentBase{},
 	}
 
-	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+	mockCommUC.EXPECT().GetPublicCommentsByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
 		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
 			require.Equal(t, 1, pq.Page)
 			require.Equal(t, 10, pq.Size)
@@ -293,7 +293,7 @@ func TestCommentsHandlers_GetAllByNewsID_DefaultPagination(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_ValidPagination(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_ValidPagination(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -303,7 +303,7 @@ func TestCommentsHandlers_GetAllByNewsID_ValidPagination(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -324,7 +324,7 @@ func TestCommentsHandlers_GetAllByNewsID_ValidPagination(t *testing.T) {
 		Comments:   []*models.CommentBase{},
 	}
 
-	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+	mockCommUC.EXPECT().GetPublicCommentsByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
 		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
 			require.Equal(t, 2, pq.Page)
 			require.Equal(t, 25, pq.Size)
@@ -337,7 +337,7 @@ func TestCommentsHandlers_GetAllByNewsID_ValidPagination(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_InvalidPage(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_InvalidPage(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -347,7 +347,7 @@ func TestCommentsHandlers_GetAllByNewsID_InvalidPage(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -364,7 +364,7 @@ func TestCommentsHandlers_GetAllByNewsID_InvalidPage(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_InvalidSize(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_InvalidSize(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -374,7 +374,7 @@ func TestCommentsHandlers_GetAllByNewsID_InvalidSize(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -391,7 +391,7 @@ func TestCommentsHandlers_GetAllByNewsID_InvalidSize(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_NonNumericPage(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_NonNumericPage(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -401,7 +401,7 @@ func TestCommentsHandlers_GetAllByNewsID_NonNumericPage(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -418,7 +418,7 @@ func TestCommentsHandlers_GetAllByNewsID_NonNumericPage(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_SizeExceedsMaxIsError(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_SizeExceedsMaxIsError(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -428,7 +428,7 @@ func TestCommentsHandlers_GetAllByNewsID_SizeExceedsMaxIsError(t *testing.T) {
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -445,7 +445,7 @@ func TestCommentsHandlers_GetAllByNewsID_SizeExceedsMaxIsError(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_DefaultPagination_ResponseBody(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_DefaultPagination_ResponseBody(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -455,7 +455,7 @@ func TestCommentsHandlers_GetAllByNewsID_DefaultPagination_ResponseBody(t *testi
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 
@@ -476,7 +476,7 @@ func TestCommentsHandlers_GetAllByNewsID_DefaultPagination_ResponseBody(t *testi
 		Comments:   []*models.CommentBase{},
 	}
 
-	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
+	mockCommUC.EXPECT().GetPublicCommentsByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).DoAndReturn(
 		func(ctx context.Context, nID uuid.UUID, pq *utils.PaginationQuery) (*models.CommentsList, error) {
 			require.Equal(t, 1, pq.Page)
 			require.Equal(t, 10, pq.Size)
@@ -687,7 +687,7 @@ func TestCommentsHandlers_Create_ReplyToReplyRejected(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, res.Code)
 }
 
-func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing.T) {
+func TestCommentsHandlers_GetPublicByNewsID_CommentsWithRepliesStructure(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -697,7 +697,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 	mockCommUC := mock.NewMockUseCase(ctrl)
 
 	commHandlers := NewCommentsHandlers(nil, mockCommUC, apiLogger)
-	handlerFunc := commHandlers.GetAllByNewsID()
+	handlerFunc := commHandlers.GetPublicByNewsID()
 
 	newsID := uuid.New()
 	rootCommentID := uuid.New()
@@ -716,6 +716,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 		AuthorID:  uuid.New(),
 		Author:    "Root Author",
 		Message:   "This is a root comment",
+		Status:    models.CommentStatusApproved,
 		Replies: []*models.CommentBase{
 			{
 				CommentID: replyCommentID,
@@ -723,6 +724,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 				ParentID:  &rootCommentID,
 				Author:    "Reply Author",
 				Message:   "This is a reply",
+				Status:    models.CommentStatusApproved,
 			},
 		},
 	}
@@ -736,7 +738,7 @@ func TestCommentsHandlers_GetAllByNewsID_CommentsWithRepliesStructure(t *testing
 		Comments:   []*models.CommentBase{rootComment},
 	}
 
-	mockCommUC.EXPECT().GetAllByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).Return(mockCommentsList, nil)
+	mockCommUC.EXPECT().GetPublicCommentsByNewsID(gomock.Any(), gomock.Eq(newsID), gomock.Any()).Return(mockCommentsList, nil)
 
 	err := handlerFunc(c)
 	require.NoError(t, err)

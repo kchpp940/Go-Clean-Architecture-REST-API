@@ -10,11 +10,13 @@ import (
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
 
-// Comments use case
 type UseCase interface {
 	Create(ctx context.Context, comment *models.Comment) (*models.Comment, error)
 	Update(ctx context.Context, comment *models.Comment) (*models.Comment, error)
 	Delete(ctx context.Context, commentID uuid.UUID) error
 	GetByID(ctx context.Context, commentID uuid.UUID) (*models.CommentBase, error)
-	GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error)
+	UpdateStatus(ctx context.Context, commentID uuid.UUID, status models.CommentStatus) (*models.Comment, error)
+	GetPublicCommentsByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error)
+	GetCommentsByAuthor(ctx context.Context, authorID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error)
+	GetAllCommentsForAdmin(ctx context.Context, query *CommentQuery) (*models.CommentsList, error)
 }

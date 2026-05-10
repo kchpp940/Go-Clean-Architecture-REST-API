@@ -30,15 +30,19 @@ func TestCommentsRepo_Create(t *testing.T) {
 		newsUID := uuid.New()
 		message := "message"
 
-		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message"}).AddRow(authorUID, newsUID, nil, message)
+		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message", "status"}).
+			AddRow(authorUID, newsUID, nil, message, models.CommentStatusPending)
 
 		comment := &models.Comment{
 			AuthorID: authorUID,
 			NewsID:   newsUID,
 			Message:  message,
+			Status:   models.CommentStatusPending,
 		}
 
-		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnRows(rows)
+		mock.ExpectQuery(createComment).WithArgs(
+			comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message, string(comment.Status),
+		).WillReturnRows(rows)
 
 		createdComment, err := commRepo.Create(context.Background(), comment)
 
@@ -52,16 +56,20 @@ func TestCommentsRepo_Create(t *testing.T) {
 		parentUID := uuid.New()
 		message := "message"
 
-		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message"}).AddRow(authorUID, newsUID, parentUID, message)
+		rows := sqlmock.NewRows([]string{"author_id", "news_id", "parent_id", "message", "status"}).
+			AddRow(authorUID, newsUID, parentUID, message, models.CommentStatusApproved)
 
 		comment := &models.Comment{
 			AuthorID: authorUID,
 			NewsID:   newsUID,
 			ParentID: &parentUID,
 			Message:  message,
+			Status:   models.CommentStatusApproved,
 		}
 
-		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnRows(rows)
+		mock.ExpectQuery(createComment).WithArgs(
+			comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message, string(comment.Status),
+		).WillReturnRows(rows)
 
 		createdComment, err := commRepo.Create(context.Background(), comment)
 
@@ -77,9 +85,12 @@ func TestCommentsRepo_Create(t *testing.T) {
 		comment := &models.Comment{
 			NewsID:  newsUID,
 			Message: message,
+			Status:  models.CommentStatusPending,
 		}
 
-		mock.ExpectQuery(createComment).WithArgs(comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message).WillReturnError(createErr)
+		mock.ExpectQuery(createComment).WithArgs(
+			comment.AuthorID, &comment.NewsID, comment.ParentID, comment.Message, string(comment.Status),
+		).WillReturnError(createErr)
 
 		createdComment, err := commRepo.Create(context.Background(), comment)
 

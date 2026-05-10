@@ -1,0 +1,9 @@
+DROP INDEX IF EXISTS comments_status_idx;
+
+ALTER TABLE comments DROP CONSTRAINT IF EXISTS chk_comment_status;
+
+ALTER TABLE comments ALTER COLUMN status DROP DEFAULT;
+
+ALTER TABLE comments ALTER COLUMN status DROP NOT NULL;
+
+ALTER TABLE comments DROP COLUMN status;

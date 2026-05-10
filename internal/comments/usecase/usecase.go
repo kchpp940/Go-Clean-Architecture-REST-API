@@ -17,19 +17,16 @@ import (
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
 
-// Comments UseCase
 type commentsUC struct {
 	cfg      *config.Config
 	commRepo comments.Repository
 	logger   logger.Logger
 }
 
-// Comments UseCase constructor
 func NewCommentsUseCase(cfg *config.Config, commRepo comments.Repository, logger logger.Logger) comments.UseCase {
 	return &commentsUC{cfg: cfg, commRepo: commRepo, logger: logger}
 }
 
-// Create comment
 func (u *commentsUC) Create(ctx context.Context, comment *models.Comment) (*models.Comment, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.Create")
 	defer span.Finish()
@@ -57,7 +54,6 @@ func (u *commentsUC) Create(ctx context.Context, comment *models.Comment) (*mode
 	return u.commRepo.Create(ctx, comment)
 }
 
-// Update comment
 func (u *commentsUC) Update(ctx context.Context, comment *models.Comment) (*models.Comment, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.Update")
 	defer span.Finish()
@@ -79,7 +75,17 @@ func (u *commentsUC) Update(ctx context.Context, comment *models.Comment) (*mode
 	return updatedComment, nil
 }
 
-// Delete comment
+func (u *commentsUC) UpdateStatus(ctx context.Context, commentID uuid.UUID, status models.CommentStatus) (*models.Comment, error) {
+	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.UpdateStatus")
+	defer span.Finish()
+
+	if !status.IsValid() {
+		return nil, httpErrors.NewBadRequestError(errors.New("invalid comment status"))
+	}
+
+	return u.commRepo.UpdateStatus(ctx, commentID, status)
+}
+
 func (u *commentsUC) Delete(ctx context.Context, commentID uuid.UUID) error {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.Delete")
 	defer span.Finish()
@@ -100,7 +106,6 @@ func (u *commentsUC) Delete(ctx context.Context, commentID uuid.UUID) error {
 	return nil
 }
 
-// GetByID comment
 func (u *commentsUC) GetByID(ctx context.Context, commentID uuid.UUID) (*models.CommentBase, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.GetByID")
 	defer span.Finish()
@@ -108,10 +113,34 @@ func (u *commentsUC) GetByID(ctx context.Context, commentID uuid.UUID) (*models.
 	return u.commRepo.GetByID(ctx, commentID)
 }
 
-// GetAllByNewsID comments
-func (u *commentsUC) GetAllByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
-	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.GetAllByNewsID")
+func (u *commentsUC) GetPublicCommentsByNewsID(ctx context.Context, newsID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.GetPublicCommentsByNewsID")
 	defer span.Finish()
 
-	return u.commRepo.GetAllByNewsID(ctx, newsID, query)
+	return u.commRepo.GetPublicCommentsByNewsID(ctx, newsID, query)
+}
+
+func (u *commentsUC) GetCommentsByAuthor(ctx context.Context, authorID uuid.UUID, query *utils.PaginationQuery) (*models.CommentsList, error) {
+	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.GetCommentsByAuthor")
+	defer span.Finish()
+
+	if err := utils.ValidateIsOwner(ctx, authorID.String(), u.logger); err != nil {
+		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.GetCommentsByAuthor.ValidateIsOwner"))
+	}
+
+	return u.commRepo.GetCommentsByAuthor(ctx, authorID, query)
+}
+
+func (u *commentsUC) GetAllCommentsForAdmin(ctx context.Context, query *comments.CommentQuery) (*models.CommentsList, error) {
+	span, ctx := opentracing.StartSpanFromContext(ctx, "commentsUC.GetAllCommentsForAdmin")
+	defer span.Finish()
+
+	if query.Page <= 0 {
+		query.Page = 1
+	}
+	if query.Size <= 0 {
+		query.Size = 10
+	}
+
+	return u.commRepo.GetAllCommentsForAdmin(ctx, query)
 }

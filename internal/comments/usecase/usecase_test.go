@@ -217,7 +217,7 @@ func TestCommentsUC_GetByID(t *testing.T) {
 	require.NotNil(t, commentBase)
 }
 
-func TestCommentsUC_GetAllByNewsID(t *testing.T) {
+func TestCommentsUC_GetPublicCommentsByNewsID(t *testing.T) {
 	t.Parallel()
 
 	ctrl := gomock.NewController(t)
@@ -237,7 +237,7 @@ func TestCommentsUC_GetAllByNewsID(t *testing.T) {
 	commentsList := &models.CommentsList{}
 
 	ctx := context.Background()
-	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.GetAllByNewsID")
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "commentsUC.GetPublicCommentsByNewsID")
 	defer span.Finish()
 
 	query := &utils.PaginationQuery{
@@ -246,9 +246,9 @@ func TestCommentsUC_GetAllByNewsID(t *testing.T) {
 		OrderBy: "",
 	}
 
-	mockCommRepo.EXPECT().GetAllByNewsID(ctxWithTrace, gomock.Eq(comm.NewsID), query).Return(commentsList, nil)
+	mockCommRepo.EXPECT().GetPublicCommentsByNewsID(ctxWithTrace, gomock.Eq(comm.NewsID), query).Return(commentsList, nil)
 
-	commList, err := commUC.GetAllByNewsID(ctx, comm.NewsID, query)
+	commList, err := commUC.GetPublicCommentsByNewsID(ctx, comm.NewsID, query)
 	require.NoError(t, err)
 	require.Nil(t, err)
 	require.NotNil(t, commList)
