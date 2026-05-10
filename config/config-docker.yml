@@ -20,7 +20,7 @@ logger:
   Level: info
 
 postgres:
-  PostgresqlHost: postgesql
+  PostgresqlHost: postgresql
   PostgresqlPort: 5432
   PostgresqlUser: postgres
   PostgresqlPassword: postgres
@@ -59,11 +59,11 @@ mongodb:
 
 
 aws:
-  Endpoint: 127.0.0.1:9000
+  Endpoint: myminio:9000
   MinioAccessKey: minio
   MinioSecretKey: minio123
   UseSSL: false
-  MinioEndpoint: http://127.0.0.1:9000
+  MinioEndpoint: http://myminio:9000
 
 
 jaeger:

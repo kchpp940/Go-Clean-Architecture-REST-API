@@ -1,4 +1,4 @@
-.PHONY: migrate migrate_down migrate_up migrate_version docker prod docker_delve local swaggo test
+.PHONY: migrate migrate_down migrate_up migrate_version docker prod docker_delve local swaggo test dev dev-up dev-down dev-down-clean validate
 
 # ==============================================================================
 # Go migrate postgresql
@@ -15,6 +15,29 @@ migrate_up:
 migrate_down:
 	migrate -database postgres://postgres:postgres@localhost:5432/auth_db?sslmode=disable -path migrations down 1
 
+
+# ==============================================================================
+# One-click development environment
+
+dev:
+	@echo "Starting one-click development environment..."
+	@./scripts/start.sh
+
+dev-up:
+	@echo "Starting one-click development environment..."
+	@./scripts/start.sh
+
+dev-down:
+	@echo "Stopping development environment..."
+	@./scripts/stop.sh
+
+dev-down-clean:
+	@echo "Stopping development environment and removing volumes..."
+	@./scripts/stop.sh -v
+
+validate:
+	@echo "Validating docker-compose.yml..."
+	@python3 scripts/validate_compose.py
 
 # ==============================================================================
 # Docker compose commands

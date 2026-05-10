@@ -1,0 +1,141 @@
+version: "3.8"
+
+services:
+  redis:
+    image: redis:6.0.9-alpine
+    container_name: api_redis
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - web_api
+
+  postgresql:
+    image: postgres:12-alpine
+    container_name: api_postgresql
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-auth_db}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-auth_db}"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - web_api
+
+  migrate:
+    image: migrate/migrate:v4.15.2
+    container_name: api_migrate
+    volumes:
+      - ./migrations:/migrations
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_HOST=${POSTGRES_HOST:-postgresql}
+      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
+      - POSTGRES_DB=${POSTGRES_DB:-auth_db}
+    command: >
+      -path=/migrations
+      -database=postgres://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@${POSTGRES_HOST:-postgresql}:${POSTGRES_PORT:-5432}/${POSTGRES_DB:-auth_db}?sslmode=disable
+      up
+    depends_on:
+      postgresql:
+        condition: service_healthy
+    networks:
+      - web_api
+
+  api:
+    build:
+      context: ./
+      dockerfile: docker/Dockerfile
+    container_name: api_server
+    ports:
+      - "${API_PORT:-5000}:5000"
+      - "${API_PPROF_PORT:-5555}:5555"
+      - "${API_METRICS_PORT:-7070}:7070"
+    environment:
+      - config=config-docker
+      - POSTGRES_HOST=${POSTGRES_HOST:-postgresql}
+      - POSTGRES_PORT=${POSTGRES_PORT:-5432}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-auth_db}
+      - REDIS_ADDR=${REDIS_ADDR:-redis:6379}
+      - JWT_SECRET_KEY=${JWT_SECRET_KEY:-secretkey}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:5000/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 60s
+    depends_on:
+      postgresql:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    volumes:
+      - ./config:/app/config
+    networks:
+      - web_api
+
+  minio:
+    image: minio/minio:latest
+    container_name: myminio
+    ports:
+      - "${MINIO_PORT:-9000}:9000"
+      - "${MINIO_CONSOLE_PORT:-9001}:9001"
+    environment:
+      - MINIO_ROOT_USER=${MINIO_ACCESS_KEY:-minio}
+      - MINIO_ROOT_PASSWORD=${MINIO_SECRET_KEY:-minio123}
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - web_api
+
+  mc:
+    image: minio/mc:latest
+    container_name: myminio_mc
+    depends_on:
+      minio:
+        condition: service_healthy
+    entrypoint: >
+      /bin/sh -c "
+      /usr/bin/mc config host rm local 2>/dev/null || true;
+      /usr/bin/mc config host add --quiet --api s3v4 local http://myminio:9000 minio minio123;
+      /usr/bin/mc rb --force local/images 2>/dev/null || true;
+      /usr/bin/mc mb --quiet local/images;
+      /usr/bin/mc policy set public local/images;
+      "
+    networks:
+      - web_api
+
+volumes:
+  postgres_data:
+  minio_data:
+
+networks:
+  web_api:
+    driver: bridge
