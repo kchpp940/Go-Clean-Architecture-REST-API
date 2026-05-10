@@ -1,0 +1,52 @@
+#!/bin/bash
+
+echo "=============================================="
+echo "Pre-commit hook: Checking migrations..."
+echo "=============================================="
+
+MIGRATIONS_DIR="./migrations"
+LINT_TOOL="./cmd/migration-lint/"
+
+if [ ! -d "$MIGRATIONS_DIR" ]; then
+  echo "✅ No migrations directory found, skipping checks."
+  exit 0
+fi
+
+HAS_MIGRATION_CHANGES=$(git diff --cached --name-only | grep -E "^migrations/" | head -1)
+
+if [ -z "$HAS_MIGRATION_CHANGES" ]; then
+  echo "✅ No migration changes detected, skipping checks."
+  exit 0
+fi
+
+echo "📋 Detected migration changes, running validation checks..."
+echo ""
+
+if ! command -v go &> /dev/null; then
+  echo "⚠️  Go is not installed, cannot run migration lint."
+  echo "   Please install Go or skip this check with: git commit --no-verify"
+  exit 1
+fi
+
+if [ -f "$LINT_TOOL/main.go" ]; then
+  echo "🔍 Running migration lint tool..."
+  
+  if ! go run "$LINT_TOOL" -strict=false -git-check=true; then
+    echo ""
+    echo "❌ Migration checks failed!"
+    echo "   Please fix the issues before committing."
+    echo "   Or skip this check with: git commit --no-verify"
+    exit 1
+  fi
+  echo "✅ Migration lint passed."
+else
+  echo "⚠️  Migration lint tool not found, skipping lint check."
+fi
+
+echo ""
+echo "=============================================="
+echo "✅ All migration checks passed!"
+echo "=============================================="
+echo ""
+
+exit 0

@@ -223,9 +223,21 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GO_VERSION }}-
 
-      - name: Check migration files structure
+      - name: Run migration lint tool
         run: |
-          echo "::group::Checking migration files structure"
+          echo "::group::Running migration lint tool"
+          
+          if ! go run ./cmd/migration-lint/ -strict=false -git-check=false; then
+            echo "::error::Migration lint checks failed"
+            exit 1
+          fi
+          
+          echo "Migration lint checks passed successfully."
+          echo "::endgroup::"
+
+      - name: Check migration files naming convention
+        run: |
+          echo "::group::Checking migration files naming convention"
           
           migrations_dir="./migrations"
           
@@ -236,35 +248,50 @@ jobs:
           
           echo "Found migrations directory: $migrations_dir"
           
-          up_files=$(ls -1 "$migrations_dir"/*.up.sql 2>/dev/null | sort)
-          down_files=$(ls -1 "$migrations_dir"/*.down.sql 2>/dev/null | sort)
-          
-          up_count=$(echo "$up_files" | grep -c . || echo 0)
-          down_count=$(echo "$down_files" | grep -c . || echo 0)
-          
-          echo "Found $up_count up migration files"
-          echo "Found $down_count down migration files"
-          
-          if [ "$up_count" -ne "$down_count" ]; then
-            echo "::error::Mismatch between up and down migration files"
-            echo "Up files: $up_files"
-            echo "Down files: $down_files"
-            exit 1
-          fi
-          
-          for up_file in $up_files; do
-            base_name=$(basename "$up_file" .up.sql)
-            down_file="$migrations_dir/${base_name}.down.sql"
+          for file in "$migrations_dir"/*.sql; do
+            if [ ! -f "$file" ]; then
+              continue
+            fi
             
-            if [ ! -f "$down_file" ]; then
-              echo "::error::Missing down migration file for: $up_file"
+            filename=$(basename "$file")
+            
+            if ! echo "$filename" | grep -qE '^[0-9]{14}_.*\.(up|down)\.sql$'; then
+              echo "::error::Invalid migration file name: $filename"
+              echo "Expected format: YYYYMMDDHHMMSS_description.{up,down}.sql"
               exit 1
             fi
             
-            echo "✓ Validated migration pair: ${base_name}"
+            echo "✓ Valid naming: $filename"
           done
           
-          echo "All migration files have matching up/down pairs."
+          echo "All migration files follow naming convention."
+          echo "::endgroup::"
+
+      - name: Check migration version ordering
+        run: |
+          echo "::group::Checking migration version ordering"
+          
+          migrations_dir="./migrations"
+          
+          versions=$(ls -1 "$migrations_dir"/*.sql 2>/dev/null | grep -oE '[0-9]{14}' | sort -u)
+          
+          if [ -z "$versions" ]; then
+            echo "Warning: No migration files found"
+            echo "::endgroup::"
+            exit 0
+          fi
+          
+          prev_version=""
+          for version in $versions; do
+            if [ -n "$prev_version" ] && [ "$version" -le "$prev_version" ]; then
+              echo "::error::Migration version ordering issue: $version is not greater than $prev_version"
+              exit 1
+            fi
+            echo "✓ Version $version is correctly ordered"
+            prev_version="$version"
+          done
+          
+          echo "All migration versions are correctly ordered."
           echo "::endgroup::"
 
       - name: Run migration verification tests
