@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"database/sql"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/opentracing/opentracing-go"
@@ -12,7 +11,7 @@ import (
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/comments"
 	"github.com/AleksK1NG/api-mc/internal/models"
-	"github.com/AleksK1NG/api-mc/pkg/httpErrors"
+	bizerrors "github.com/AleksK1NG/api-mc/pkg/errors"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
@@ -32,22 +31,22 @@ func (u *commentsUC) Create(ctx context.Context, comment *models.Comment) (*mode
 	defer span.Finish()
 
 	if err := utils.ValidateIsOwner(ctx, comment.AuthorID.String(), u.logger); err != nil {
-		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.Create.ValidateIsOwner"))
+		return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "commentsUC.Create.ValidateIsOwner"))
 	}
 
 	if comment.ParentID != nil {
 		parentComm, err := u.commRepo.GetCommentWithParentByID(ctx, *comment.ParentID)
 		if err != nil {
 			if errors.Cause(err) == sql.ErrNoRows {
-				return nil, httpErrors.NewBadRequestError(errors.Wrap(err, "commentsUC.Create.InvalidParentComment"))
+				return nil, bizerrors.NewBadRequest(bizerrors.BadRequest.Error(), errors.Wrap(err, "commentsUC.Create.InvalidParentComment"))
 			}
 			return nil, err
 		}
 		if parentComm.NewsID != comment.NewsID {
-			return nil, httpErrors.NewBadRequestError(errors.New("parent comment belongs to different news"))
+			return nil, bizerrors.NewBadRequest("parent comment belongs to different news")
 		}
 		if parentComm.ParentID != nil {
-			return nil, httpErrors.NewBadRequestError(errors.New("cannot reply to a reply, only one level of nesting is allowed"))
+			return nil, bizerrors.NewBadRequest("cannot reply to a reply, only one level of nesting is allowed")
 		}
 	}
 
@@ -64,7 +63,7 @@ func (u *commentsUC) Update(ctx context.Context, comment *models.Comment) (*mode
 	}
 
 	if err = utils.ValidateIsOwner(ctx, comm.AuthorID.String(), u.logger); err != nil {
-		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.Update.ValidateIsOwner"))
+		return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "commentsUC.Update.ValidateIsOwner"))
 	}
 
 	updatedComment, err := u.commRepo.Update(ctx, comment)
@@ -80,7 +79,7 @@ func (u *commentsUC) UpdateStatus(ctx context.Context, commentID uuid.UUID, stat
 	defer span.Finish()
 
 	if !status.IsValid() {
-		return nil, httpErrors.NewBadRequestError(errors.New("invalid comment status"))
+		return nil, bizerrors.NewBadRequest("invalid comment status")
 	}
 
 	return u.commRepo.UpdateStatus(ctx, commentID, status)
@@ -96,7 +95,7 @@ func (u *commentsUC) Delete(ctx context.Context, commentID uuid.UUID) error {
 	}
 
 	if err = utils.ValidateIsOwner(ctx, comm.AuthorID.String(), u.logger); err != nil {
-		return httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.Delete.ValidateIsOwner"))
+		return bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "commentsUC.Delete.ValidateIsOwner"))
 	}
 
 	if err = u.commRepo.Delete(ctx, commentID); err != nil {
@@ -125,7 +124,7 @@ func (u *commentsUC) GetCommentsByAuthor(ctx context.Context, authorID uuid.UUID
 	defer span.Finish()
 
 	if err := utils.ValidateIsOwner(ctx, authorID.String(), u.logger); err != nil {
-		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "commentsUC.GetCommentsByAuthor.ValidateIsOwner"))
+		return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "commentsUC.GetCommentsByAuthor.ValidateIsOwner"))
 	}
 
 	return u.commRepo.GetCommentsByAuthor(ctx, authorID, query)

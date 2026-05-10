@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/opentracing/opentracing-go"
@@ -12,7 +11,7 @@ import (
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/auth"
 	"github.com/AleksK1NG/api-mc/internal/models"
-	"github.com/AleksK1NG/api-mc/pkg/httpErrors"
+	bizerrors "github.com/AleksK1NG/api-mc/pkg/errors"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
@@ -43,11 +42,11 @@ func (u *authUC) Register(ctx context.Context, user *models.User) (*models.UserW
 
 	existsUser, err := u.authRepo.FindByEmail(ctx, user)
 	if existsUser != nil || err == nil {
-		return nil, httpErrors.NewRestErrorWithMessage(http.StatusBadRequest, httpErrors.ErrEmailAlreadyExists, nil)
+		return nil, bizerrors.NewConflict(bizerrors.ErrEmailAlreadyExists)
 	}
 
 	if err = user.PrepareCreate(); err != nil {
-		return nil, httpErrors.NewBadRequestError(errors.Wrap(err, "authUC.Register.PrepareCreate"))
+		return nil, bizerrors.NewBadRequest(bizerrors.BadRequest.Error(), errors.Wrap(err, "authUC.Register.PrepareCreate"))
 	}
 
 	createdUser, err := u.authRepo.Register(ctx, user)
@@ -58,7 +57,7 @@ func (u *authUC) Register(ctx context.Context, user *models.User) (*models.UserW
 
 	token, err := utils.GenerateJWTToken(createdUser, u.cfg)
 	if err != nil {
-		return nil, httpErrors.NewInternalServerError(errors.Wrap(err, "authUC.Register.GenerateJWTToken"))
+		return nil, bizerrors.NewInternal(bizerrors.InternalServer.Error(), errors.Wrap(err, "authUC.Register.GenerateJWTToken"))
 	}
 
 	return &models.UserWithToken{
@@ -73,7 +72,7 @@ func (u *authUC) Update(ctx context.Context, user *models.User) (*models.User, e
 	defer span.Finish()
 
 	if err := user.PrepareUpdate(); err != nil {
-		return nil, httpErrors.NewBadRequestError(errors.Wrap(err, "authUC.Register.PrepareUpdate"))
+		return nil, bizerrors.NewBadRequest(bizerrors.BadRequest.Error(), errors.Wrap(err, "authUC.Register.PrepareUpdate"))
 	}
 
 	updatedUser, err := u.authRepo.Update(ctx, user)
@@ -163,14 +162,14 @@ func (u *authUC) Login(ctx context.Context, user *models.User) (*models.UserWith
 	}
 
 	if err = foundUser.ComparePasswords(user.Password); err != nil {
-		return nil, httpErrors.NewUnauthorizedError(errors.Wrap(err, "authUC.GetUsers.ComparePasswords"))
+		return nil, bizerrors.NewUnauthorized(bizerrors.WrongCredentials.Error(), errors.Wrap(err, "authUC.GetUsers.ComparePasswords"))
 	}
 
 	foundUser.SanitizePassword()
 
 	token, err := utils.GenerateJWTToken(foundUser, u.cfg)
 	if err != nil {
-		return nil, httpErrors.NewInternalServerError(errors.Wrap(err, "authUC.GetUsers.GenerateJWTToken"))
+		return nil, bizerrors.NewInternal(bizerrors.InternalServer.Error(), errors.Wrap(err, "authUC.GetUsers.GenerateJWTToken"))
 	}
 
 	return &models.UserWithToken{
@@ -186,7 +185,7 @@ func (u *authUC) UploadAvatar(ctx context.Context, userID uuid.UUID, file models
 
 	uploadInfo, err := u.awsRepo.PutObject(ctx, file)
 	if err != nil {
-		return nil, httpErrors.NewInternalServerError(errors.Wrap(err, "authUC.UploadAvatar.PutObject"))
+		return nil, bizerrors.NewInternal(bizerrors.InternalServer.Error(), errors.Wrap(err, "authUC.UploadAvatar.PutObject"))
 	}
 
 	avatarURL := u.generateAWSMinioURL(file.BucketName, uploadInfo.Key)

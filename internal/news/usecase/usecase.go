@@ -3,7 +3,6 @@ package usecase
 import (
 	"context"
 	"fmt"
-	"net/http"
 
 	"github.com/google/uuid"
 	"github.com/opentracing/opentracing-go"
@@ -12,7 +11,7 @@ import (
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/internal/news"
-	"github.com/AleksK1NG/api-mc/pkg/httpErrors"
+	bizerrors "github.com/AleksK1NG/api-mc/pkg/errors"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
@@ -42,11 +41,11 @@ func (u *newsUC) Create(ctx context.Context, req *models.CreateNewsRequest) (*mo
 
 	user, err := utils.GetUserFromCtx(ctx)
 	if err != nil {
-		return nil, httpErrors.NewUnauthorizedError(errors.WithMessage(err, "newsUC.Create.GetUserFromCtx"))
+		return nil, bizerrors.NewUnauthorized(bizerrors.Unauthorized.Error(), errors.WithMessage(err, "newsUC.Create.GetUserFromCtx"))
 	}
 
 	if err = utils.ValidateStruct(ctx, req); err != nil {
-		return nil, httpErrors.NewBadRequestError(errors.WithMessage(err, "newsUC.Create.ValidateStruct"))
+		return nil, bizerrors.NewBadRequest(bizerrors.BadRequest.Error(), errors.WithMessage(err, "newsUC.Create.ValidateStruct"))
 	}
 
 	news := &models.News{
@@ -77,11 +76,11 @@ func (u *newsUC) Update(ctx context.Context, newsID uuid.UUID, req *models.Updat
 	}
 
 	if err = utils.ValidateIsOwner(ctx, newsByID.AuthorID.String(), u.logger); err != nil {
-		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "newsUC.Update.ValidateIsOwner"))
+		return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "newsUC.Update.ValidateIsOwner"))
 	}
 
 	if err = utils.ValidateStruct(ctx, req); err != nil {
-		return nil, httpErrors.NewBadRequestError(errors.WithMessage(err, "newsUC.Update.ValidateStruct"))
+		return nil, bizerrors.NewBadRequest(bizerrors.BadRequest.Error(), errors.WithMessage(err, "newsUC.Update.ValidateStruct"))
 	}
 
 	news := &models.News{
@@ -115,11 +114,11 @@ func (u *newsUC) Publish(ctx context.Context, newsID uuid.UUID) (*models.News, e
 	}
 
 	if err = utils.ValidateIsOwner(ctx, newsByID.AuthorID.String(), u.logger); err != nil {
-		return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "newsUC.Publish.ValidateIsOwner"))
+		return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "newsUC.Publish.ValidateIsOwner"))
 	}
 
 	if newsByID.Status == models.NewsStatusPublished {
-		return nil, httpErrors.NewBadRequestError(errors.New("news is already published"))
+		return nil, bizerrors.NewBadRequest("news is already published")
 	}
 
 	news := &models.News{
@@ -153,7 +152,7 @@ func (u *newsUC) GetNewsByID(ctx context.Context, newsID uuid.UUID) (*models.New
 	if newsBase != nil {
 		if newsBase.Status == models.NewsStatusDraft {
 			if err = utils.ValidateIsOwner(ctx, newsBase.AuthorID.String(), u.logger); err != nil {
-				return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "newsUC.GetNewsByID.ValidateIsOwner"))
+				return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "newsUC.GetNewsByID.ValidateIsOwner"))
 			}
 		}
 		return newsBase, nil
@@ -166,7 +165,7 @@ func (u *newsUC) GetNewsByID(ctx context.Context, newsID uuid.UUID) (*models.New
 
 	if n.Status == models.NewsStatusDraft {
 		if err = utils.ValidateIsOwner(ctx, n.AuthorID.String(), u.logger); err != nil {
-			return nil, httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "newsUC.GetNewsByID.ValidateIsOwner"))
+			return nil, bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "newsUC.GetNewsByID.ValidateIsOwner"))
 		}
 	}
 
@@ -188,7 +187,7 @@ func (u *newsUC) Delete(ctx context.Context, newsID uuid.UUID) error {
 	}
 
 	if err = utils.ValidateIsOwner(ctx, newsByID.AuthorID.String(), u.logger); err != nil {
-		return httpErrors.NewRestError(http.StatusForbidden, "Forbidden", errors.Wrap(err, "newsUC.Delete.ValidateIsOwner"))
+		return bizerrors.NewForbidden(bizerrors.Forbidden.Error(), errors.Wrap(err, "newsUC.Delete.ValidateIsOwner"))
 	}
 
 	if err = u.newsRepo.Delete(ctx, newsID); err != nil {

@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+
+	bizerrors "github.com/AleksK1NG/api-mc/pkg/errors"
 )
 
 const (
@@ -146,6 +148,26 @@ func NewInternalServerError(causes interface{}) RestErr {
 
 // Parser of error string messages returns RestError
 func ParseErrors(err error) RestErr {
+	// 首先检查是否是业务错误类型
+	var businessErr *bizerrors.BusinessError
+	if errors.As(err, &businessErr) {
+		switch businessErr.Type {
+		case bizerrors.BusinessErrorTypeBadRequest:
+			return NewRestError(http.StatusBadRequest, businessErr.Message, businessErr.Cause)
+		case bizerrors.BusinessErrorTypeUnauthorized:
+			return NewRestError(http.StatusUnauthorized, businessErr.Message, businessErr.Cause)
+		case bizerrors.BusinessErrorTypeForbidden:
+			return NewRestError(http.StatusForbidden, businessErr.Message, businessErr.Cause)
+		case bizerrors.BusinessErrorTypeNotFound:
+			return NewRestError(http.StatusNotFound, businessErr.Message, businessErr.Cause)
+		case bizerrors.BusinessErrorTypeConflict:
+			return NewRestError(http.StatusConflict, businessErr.Message, businessErr.Cause)
+		case bizerrors.BusinessErrorTypeInternal:
+			return NewInternalServerError(businessErr.Cause)
+		}
+	}
+
+	// 兼容旧的错误处理方式
 	switch {
 	case errors.Is(err, Unauthorized):
 		return NewRestError(http.StatusUnauthorized, Unauthorized.Error(), err)

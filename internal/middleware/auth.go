@@ -130,7 +130,7 @@ func (mw *MiddlewareManager) AdminMiddleware(next echo.HandlerFunc) echo.Handler
 	return func(c echo.Context) error {
 		user, ok := c.Get("user").(*models.User)
 		if !ok || *user.Role != "admin" {
-			return c.JSON(http.StatusForbidden, httpErrors.NewUnauthorizedError(httpErrors.PermissionDenied))
+			return c.JSON(http.StatusForbidden, httpErrors.NewForbiddenError(httpErrors.PermissionDenied))
 		}
 		return next(c)
 	}
