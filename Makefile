@@ -1,4 +1,4 @@
-.PHONY: migrate migrate_down migrate_up migrate_version docker prod docker_delve local swaggo test
+.PHONY: migrate migrate_down migrate_up migrate_version migrate_create migrate_lint migrate_lint_strict migrate_status setup-hooks docker prod docker_delve local swaggo test mock-generate mock-verify mock-clean
 
 # ==============================================================================
 # Go migrate postgresql
@@ -64,6 +64,35 @@ run-linter:
 swaggo:
 	echo "Starting swagger generating"
 	swag init -g **/**/*.go
+
+
+# ==============================================================================
+# Mock Generation and Verification
+
+MOCK_DIRS := \
+	./internal/auth \
+	./internal/news \
+	./internal/comments \
+	./internal/session
+
+mock-generate:
+	@echo "Generating mocks for all modules..."
+	@./scripts/mock-generate.sh
+
+mock-verify:
+	@echo "Verifying mock files consistency..."
+	@./scripts/mock-verify.sh
+
+mock-clean:
+	@echo "Cleaning all generated mock files..."
+	@for dir in $(MOCK_DIRS); do \
+		mock_subdir="$$dir/mock"; \
+		if [ -d "$$mock_subdir" ]; then \
+			echo "Cleaning: $$mock_subdir"; \
+			rm -f "$$mock_subdir"/*_mock.go; \
+		fi; \
+	done
+	@echo "Mock files cleaned successfully."
 
 
 # ==============================================================================

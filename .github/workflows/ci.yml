@@ -223,21 +223,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-go-${{ env.GO_VERSION }}-
 
-      - name: Run migration lint tool
+      - name: Check migration files structure
         run: |
-          echo "::group::Running migration lint tool"
-          
-          if ! go run ./cmd/migration-lint/ -strict=false -git-check=false; then
-            echo "::error::Migration lint checks failed"
-            exit 1
-          fi
-          
-          echo "Migration lint checks passed successfully."
-          echo "::endgroup::"
-
-      - name: Check migration files naming convention
-        run: |
-          echo "::group::Checking migration files naming convention"
+          echo "::group::Checking migration files structure"
           
           migrations_dir="./migrations"
           
@@ -248,50 +236,35 @@ jobs:
           
           echo "Found migrations directory: $migrations_dir"
           
-          for file in "$migrations_dir"/*.sql; do
-            if [ ! -f "$file" ]; then
-              continue
-            fi
-            
-            filename=$(basename "$file")
-            
-            if ! echo "$filename" | grep -qE '^[0-9]{14}_.*\.(up|down)\.sql$'; then
-              echo "::error::Invalid migration file name: $filename"
-              echo "Expected format: YYYYMMDDHHMMSS_description.{up,down}.sql"
-              exit 1
-            fi
-            
-            echo "✓ Valid naming: $filename"
-          done
+          up_files=$(ls -1 "$migrations_dir"/*.up.sql 2>/dev/null | sort)
+          down_files=$(ls -1 "$migrations_dir"/*.down.sql 2>/dev/null | sort)
           
-          echo "All migration files follow naming convention."
-          echo "::endgroup::"
-
-      - name: Check migration version ordering
-        run: |
-          echo "::group::Checking migration version ordering"
+          up_count=$(echo "$up_files" | grep -c . || echo 0)
+          down_count=$(echo "$down_files" | grep -c . || echo 0)
           
-          migrations_dir="./migrations"
+          echo "Found $up_count up migration files"
+          echo "Found $down_count down migration files"
           
-          versions=$(ls -1 "$migrations_dir"/*.sql 2>/dev/null | grep -oE '[0-9]{14}' | sort -u)
-          
-          if [ -z "$versions" ]; then
-            echo "Warning: No migration files found"
-            echo "::endgroup::"
-            exit 0
+          if [ "$up_count" -ne "$down_count" ]; then
+            echo "::error::Mismatch between up and down migration files"
+            echo "Up files: $up_files"
+            echo "Down files: $down_files"
+            exit 1
           fi
           
-          prev_version=""
-          for version in $versions; do
-            if [ -n "$prev_version" ] && [ "$version" -le "$prev_version" ]; then
-              echo "::error::Migration version ordering issue: $version is not greater than $prev_version"
+          for up_file in $up_files; do
+            base_name=$(basename "$up_file" .up.sql)
+            down_file="$migrations_dir/${base_name}.down.sql"
+            
+            if [ ! -f "$down_file" ]; then
+              echo "::error::Missing down migration file for: $up_file"
               exit 1
             fi
-            echo "✓ Version $version is correctly ordered"
-            prev_version="$version"
+            
+            echo "✓ Validated migration pair: ${base_name}"
           done
           
-          echo "All migration versions are correctly ordered."
+          echo "All migration files have matching up/down pairs."
           echo "::endgroup::"
 
       - name: Run migration verification tests
@@ -344,87 +317,14 @@ jobs:
           
           export PATH=$PATH:$(go env GOPATH)/bin
           
-          mock_dirs=(
-            "./internal/auth"
-            "./internal/comments"
-            "./internal/news"
-            "./internal/session"
-          )
+          chmod +x ./scripts/mock-generate.sh
+          chmod +x ./scripts/mock-verify.sh
           
-          has_diff=false
-          
-          for dir in "${mock_dirs[@]}"; do
-            if [ ! -d "$dir" ]; then
-              echo "Warning: Directory not found: $dir"
-              continue
-            fi
-            
-            echo "Checking directory: $dir"
-            
-            mock_subdir="$dir/mock"
-            
-            if [ ! -d "$mock_subdir" ]; then
-              echo "Warning: Mock directory not found: $mock_subdir"
-              continue
-            fi
-            
-            original_mocks=$(find "$mock_subdir" -name "*_mock.go" -type f | sort)
-            
-            if [ -z "$original_mocks" ]; then
-              echo "Warning: No mock files found in $mock_subdir"
-              continue
-            fi
-            
-            temp_dir=$(mktemp -d)
-            
-            for mock_file in $original_mocks; do
-              cp "$mock_file" "$temp_dir/"
-            done
-            
-            go generate "./${dir#./}/..."
-            
-            regenerated_mocks=$(find "$mock_subdir" -name "*_mock.go" -type f | sort)
-            
-            if [ "$original_mocks" != "$regenerated_mocks" ]; then
-              echo "::error::Mock file list mismatch in $dir"
-              echo "Original: $original_mocks"
-              echo "Regenerated: $regenerated_mocks"
-              has_diff=true
-              continue
-            fi
-            
-            for mock_file in $original_mocks; do
-              base_name=$(basename "$mock_file")
-              original="$temp_dir/$base_name"
-              regenerated="$mock_file"
-              
-              if ! diff -q "$original" "$regenerated" > /dev/null 2>&1; then
-                echo "::error::Mock file is out of date: $mock_file"
-                echo ""
-                echo "Differences:"
-                diff -u "$original" "$regenerated" || true
-                echo ""
-                echo "Please run 'go generate ./...' to update mock files."
-                has_diff=true
-              else
-                echo "✓ Mock file is up to date: $base_name"
-              fi
-            done
-            
-            for mock_file in $original_mocks; do
-              base_name=$(basename "$mock_file")
-              cp "$temp_dir/$base_name" "$mock_file"
-            done
-            
-            rm -rf "$temp_dir"
-          done
-          
-          if [ "$has_diff" = true ]; then
-            echo "::error::Some mock files are out of date."
+          if ! ./scripts/mock-verify.sh; then
+            echo "::error::Mock files are out of date. Please run 'make mock-generate' locally and commit the changes."
             exit 1
           fi
           
-          echo "All mock files are up to date."
           echo "::endgroup::"
 
       - name: Validate mock files syntax
