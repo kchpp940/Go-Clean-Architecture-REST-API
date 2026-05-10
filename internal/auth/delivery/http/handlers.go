@@ -13,6 +13,7 @@ import (
 
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/auth"
+	dto "github.com/AleksK1NG/api-mc/internal/auth/delivery/http/dto"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/internal/session"
 	"github.com/AleksK1NG/api-mc/pkg/csrf"
@@ -40,19 +41,20 @@ func NewAuthHandlers(cfg *config.Config, authUC auth.UseCase, sessUC session.UCS
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Success 201 {object} models.User
+// @Success 201 {object} dto.UserWithTokenResponse
 // @Router /auth/register [post]
 func (h *authHandlers) Register() echo.HandlerFunc {
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "auth.Register")
 		defer span.Finish()
 
-		user := &models.User{}
-		if err := utils.ReadRequest(c, user); err != nil {
+		req := &dto.RegisterRequest{}
+		if err := utils.ReadRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
+		user := dto.RegisterRequestToUser(req)
 		createdUser, err := h.authUC.Register(ctx, user)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
@@ -72,8 +74,9 @@ func (h *authHandlers) Register() echo.HandlerFunc {
 		}
 
 		c.SetCookie(utils.CreateSessionCookie(h.cfg, sess))
+		resp := dto.UserWithTokenToResponse(createdUser)
 
-		return c.JSON(http.StatusCreated, createdUser)
+		return c.JSON(http.StatusCreated, resp)
 	}
 }
 
@@ -83,27 +86,21 @@ func (h *authHandlers) Register() echo.HandlerFunc {
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Success 200 {object} models.User
+// @Success 200 {object} dto.UserWithTokenResponse
 // @Router /auth/login [post]
 func (h *authHandlers) Login() echo.HandlerFunc {
-	type Login struct {
-		Email    string `json:"email" db:"email" validate:"omitempty,lte=60,email"`
-		Password string `json:"password,omitempty" db:"password" validate:"required,gte=6"`
-	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "auth.Login")
 		defer span.Finish()
 
-		login := &Login{}
-		if err := utils.ReadRequest(c, login); err != nil {
+		req := &dto.LoginRequest{}
+		if err := utils.ReadRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		userWithToken, err := h.authUC.Login(ctx, &models.User{
-			Email:    login.Email,
-			Password: login.Password,
-		})
+		user := dto.LoginRequestToUser(req)
+		userWithToken, err := h.authUC.Login(ctx, user)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
@@ -122,8 +119,9 @@ func (h *authHandlers) Login() echo.HandlerFunc {
 		}
 
 		c.SetCookie(utils.CreateSessionCookie(h.cfg, sess))
+		resp := dto.UserWithTokenToResponse(userWithToken)
 
-		return c.JSON(http.StatusOK, userWithToken)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -168,7 +166,7 @@ func (h *authHandlers) Logout() echo.HandlerFunc {
 // @Accept json
 // @Param id path int true "user_id"
 // @Produce json
-// @Success 200 {object} models.User
+// @Success 200 {object} dto.UserResponse
 // @Router /auth/{id} [put]
 func (h *authHandlers) Update() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -181,21 +179,21 @@ func (h *authHandlers) Update() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		user := &models.User{}
-		user.UserID = uID
-
-		if err = utils.ReadRequest(c, user); err != nil {
+		req := &dto.UpdateUserRequest{}
+		if err = utils.ReadRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
+		user := dto.UpdateUserRequestToUser(uID, req)
 		updatedUser, err := h.authUC.Update(ctx, user)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, updatedUser)
+		resp := dto.UserToResponse(updatedUser)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -206,7 +204,7 @@ func (h *authHandlers) Update() echo.HandlerFunc {
 // @Accept  json
 // @Produce  json
 // @Param id path int true "user_id"
-// @Success 200 {object} models.User
+// @Success 200 {object} dto.UserResponse
 // @Failure 500 {object} httpErrors.RestError
 // @Router /auth/{id} [get]
 func (h *authHandlers) GetUserByID() echo.HandlerFunc {
@@ -226,7 +224,8 @@ func (h *authHandlers) GetUserByID() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, user)
+		resp := dto.UserToResponse(user)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -267,7 +266,7 @@ func (h *authHandlers) Delete() echo.HandlerFunc {
 // @Accept json
 // @Param name query string false "username" Format(username)
 // @Produce json
-// @Success 200 {object} models.UsersList
+// @Success 200 {object} dto.UsersListResponse
 // @Failure 500 {object} httpErrors.RestError
 // @Router /auth/find [get]
 func (h *authHandlers) FindByName() echo.HandlerFunc {
@@ -292,7 +291,8 @@ func (h *authHandlers) FindByName() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, response)
+		resp := dto.UsersListToResponse(response)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -305,7 +305,7 @@ func (h *authHandlers) FindByName() echo.HandlerFunc {
 // @Param size query int false "number of elements per page" Format(size)
 // @Param orderBy query int false "filter name" Format(orderBy)
 // @Produce json
-// @Success 200 {object} models.UsersList
+// @Success 200 {object} dto.UsersListResponse
 // @Failure 500 {object} httpErrors.RestError
 // @Router /auth/all [get]
 func (h *authHandlers) GetUsers() echo.HandlerFunc {
@@ -325,7 +325,8 @@ func (h *authHandlers) GetUsers() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, usersList)
+		resp := dto.UsersListToResponse(usersList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -335,7 +336,7 @@ func (h *authHandlers) GetUsers() echo.HandlerFunc {
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Success 200 {object} models.User
+// @Success 200 {object} dto.UserResponse
 // @Failure 500 {object} httpErrors.RestError
 // @Router /auth/me [get]
 func (h *authHandlers) GetMe() echo.HandlerFunc {
@@ -349,7 +350,8 @@ func (h *authHandlers) GetMe() echo.HandlerFunc {
 			return utils.ErrResponseWithLog(c, h.logger, httpErrors.NewUnauthorizedError(httpErrors.Unauthorized))
 		}
 
-		return c.JSON(http.StatusOK, user)
+		resp := dto.UserToResponse(user)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -389,7 +391,7 @@ func (h *authHandlers) GetCSRFToken() echo.HandlerFunc {
 // @Param file formData file true "Body with image file"
 // @Param bucket query string true "aws s3 bucket" Format(bucket)
 // @Param id path int true "user_id"
-// @Success 200 {string} string	"ok"
+// @Success 200 {object} dto.UserResponse
 // @Failure 500 {object} httpErrors.RestError
 // @Router /auth/{id}/avatar [post]
 func (h *authHandlers) UploadAvatar() echo.HandlerFunc {
@@ -443,7 +445,8 @@ func (h *authHandlers) UploadAvatar() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, updatedUser)
+		resp := dto.UserToResponse(updatedUser)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -453,7 +456,7 @@ func (h *authHandlers) UploadAvatar() echo.HandlerFunc {
 // @Tags Auth
 // @Accept json
 // @Produce json
-// @Success 200 {object} models.SessionList
+// @Success 200 {object} dto.SessionListResponse
 // @Router /auth/sessions [get]
 func (h *authHandlers) GetActiveSessions() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -472,7 +475,8 @@ func (h *authHandlers) GetActiveSessions() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, sessionList)
+		resp := dto.SessionListToResponse(sessionList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/comments"
+	dto "github.com/AleksK1NG/api-mc/internal/comments/delivery/http/dto"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/pkg/httpErrors"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
@@ -27,11 +28,6 @@ func NewCommentsHandlers(cfg *config.Config, comUC comments.UseCase, logger logg
 }
 
 func (h *commentsHandlers) Create() echo.HandlerFunc {
-	type CreateComment struct {
-		NewsID   uuid.UUID  `json:"news_id" db:"news_id" validate:"required"`
-		ParentID *uuid.UUID `json:"parent_id,omitempty" db:"parent_id"`
-		Message  string     `json:"message" db:"message" validate:"required,gte=10"`
-	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Create")
 		defer span.Finish()
@@ -42,34 +38,25 @@ func (h *commentsHandlers) Create() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		comm := &CreateComment{}
-		if err = utils.SanitizeRequest(c, comm); err != nil {
+		req := &dto.CreateCommentRequest{}
+		if err = utils.SanitizeRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		comment := &models.Comment{
-			AuthorID: user.UserID,
-			NewsID:   comm.NewsID,
-			ParentID: comm.ParentID,
-			Message:  comm.Message,
-		}
-
+		comment := dto.CreateCommentRequestToModel(req, user.UserID)
 		createdComment, err := h.comUC.Create(ctx, comment)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusCreated, createdComment)
+		resp := dto.CommentToResponse(createdComment)
+		return c.JSON(http.StatusCreated, resp)
 	}
 }
 
 func (h *commentsHandlers) Update() echo.HandlerFunc {
-	type UpdateComment struct {
-		Message string `json:"message" db:"message" validate:"required,gte=0"`
-		Likes   int64  `json:"likes" db:"likes" validate:"omitempty"`
-	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.Update")
 		defer span.Finish()
@@ -80,30 +67,25 @@ func (h *commentsHandlers) Update() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		comm := &UpdateComment{}
-		if err = utils.SanitizeRequest(c, comm); err != nil {
+		req := &dto.UpdateCommentRequest{}
+		if err = utils.SanitizeRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		updatedComment, err := h.comUC.Update(ctx, &models.Comment{
-			CommentID: commID,
-			Message:   comm.Message,
-			Likes:     comm.Likes,
-		})
+		comment := dto.UpdateCommentRequestToModel(commID, req)
+		updatedComment, err := h.comUC.Update(ctx, comment)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, updatedComment)
+		resp := dto.CommentToResponse(updatedComment)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
 func (h *commentsHandlers) UpdateStatus() echo.HandlerFunc {
-	type UpdateStatusRequest struct {
-		Status models.CommentStatus `json:"status" validate:"required,oneof=pending approved rejected"`
-	}
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "commentsHandlers.UpdateStatus")
 		defer span.Finish()
@@ -114,7 +96,7 @@ func (h *commentsHandlers) UpdateStatus() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		req := &UpdateStatusRequest{}
+		req := &dto.UpdateCommentStatusRequest{}
 		if err = utils.SanitizeRequest(c, req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
@@ -126,7 +108,8 @@ func (h *commentsHandlers) UpdateStatus() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, updatedComment)
+		resp := dto.CommentToResponse(updatedComment)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -167,7 +150,8 @@ func (h *commentsHandlers) GetByID() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, comment)
+		resp := dto.CommentBaseToResponse(comment)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -194,7 +178,8 @@ func (h *commentsHandlers) GetPublicByNewsID() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, commentsList)
+		resp := dto.CommentsListToResponse(commentsList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -221,7 +206,8 @@ func (h *commentsHandlers) GetMine() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, commentsList)
+		resp := dto.CommentsListToResponse(commentsList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -274,6 +260,7 @@ func (h *commentsHandlers) GetAllForAdmin() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, commentsList)
+		resp := dto.CommentsListToResponse(commentsList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }

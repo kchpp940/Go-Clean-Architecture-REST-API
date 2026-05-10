@@ -10,6 +10,7 @@ import (
 	"github.com/AleksK1NG/api-mc/config"
 	"github.com/AleksK1NG/api-mc/internal/models"
 	"github.com/AleksK1NG/api-mc/internal/news"
+	dto "github.com/AleksK1NG/api-mc/internal/news/delivery/http/dto"
 	"github.com/AleksK1NG/api-mc/pkg/httpErrors"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
 	"github.com/AleksK1NG/api-mc/pkg/utils"
@@ -33,26 +34,33 @@ func NewNewsHandlers(cfg *config.Config, newsUC news.UseCase, logger logger.Logg
 // @Tags News
 // @Accept json
 // @Produce json
-// @Success 201 {object} models.News
+// @Success 201 {object} dto.NewsResponse
 // @Router /news/create [post]
 func (h newsHandlers) Create() echo.HandlerFunc {
 	return func(c echo.Context) error {
 		span, ctx := opentracing.StartSpanFromContext(utils.GetRequestCtx(c), "newsHandlers.Create")
 		defer span.Finish()
 
-		req := &models.CreateNewsRequest{}
+		req := &dto.CreateNewsRequest{}
 		if err := c.Bind(req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		createdNews, err := h.newsUC.Create(ctx, req)
+		modelsReq := &models.CreateNewsRequest{
+			Title:    req.Title,
+			Content:  req.Content,
+			ImageURL: req.ImageURL,
+			Category: req.Category,
+		}
+		createdNews, err := h.newsUC.Create(ctx, modelsReq)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusCreated, createdNews)
+		resp := dto.NewsToResponse(createdNews)
+		return c.JSON(http.StatusCreated, resp)
 	}
 }
 
@@ -63,7 +71,7 @@ func (h newsHandlers) Create() echo.HandlerFunc {
 // @Accept json
 // @Produce json
 // @Param id path int true "news_id"
-// @Success 200 {object} models.News
+// @Success 200 {object} dto.NewsResponse
 // @Router /news/{id} [put]
 func (h newsHandlers) Update() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -76,19 +84,26 @@ func (h newsHandlers) Update() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		req := &models.UpdateNewsRequest{}
+		req := &dto.UpdateNewsRequest{}
 		if err = c.Bind(req); err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		updatedNews, err := h.newsUC.Update(ctx, newsUUID, req)
+		modelsReq := &models.UpdateNewsRequest{
+			Title:    req.Title,
+			Content:  req.Content,
+			ImageURL: req.ImageURL,
+			Category: req.Category,
+		}
+		updatedNews, err := h.newsUC.Update(ctx, newsUUID, modelsReq)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, updatedNews)
+		resp := dto.NewsToResponse(updatedNews)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -99,7 +114,7 @@ func (h newsHandlers) Update() echo.HandlerFunc {
 // @Accept json
 // @Produce json
 // @Param id path int true "news_id"
-// @Success 200 {object} models.News
+// @Success 200 {object} dto.NewsResponse
 // @Router /news/{id}/publish [post]
 func (h newsHandlers) Publish() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -118,7 +133,8 @@ func (h newsHandlers) Publish() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, publishedNews)
+		resp := dto.NewsToResponse(publishedNews)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -129,7 +145,7 @@ func (h newsHandlers) Publish() echo.HandlerFunc {
 // @Accept json
 // @Produce json
 // @Param id path int true "news_id"
-// @Success 200 {object} models.News
+// @Success 200 {object} dto.NewsBaseResponse
 // @Router /news/{id} [get]
 func (h newsHandlers) GetByID() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -148,7 +164,8 @@ func (h newsHandlers) GetByID() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, newsByID)
+		resp := dto.NewsBaseToResponse(newsByID)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -194,7 +211,7 @@ func (h newsHandlers) Delete() echo.HandlerFunc {
 // @Param keyword query string false "search keyword in title and content"
 // @Param create_from query string false "created from (RFC3339 format)"
 // @Param create_to query string false "created to (RFC3339 format)"
-// @Success 200 {object} models.NewsList
+// @Success 200 {object} dto.NewsListResponse
 // @Router /news [get]
 func (h newsHandlers) GetNews() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -241,7 +258,8 @@ func (h newsHandlers) GetNews() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, newsList)
+		resp := dto.NewsListToResponse(newsList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
 
@@ -254,7 +272,7 @@ func (h newsHandlers) GetNews() echo.HandlerFunc {
 // @Param page query int false "page number" Format(page)
 // @Param size query int false "number of elements per page" Format(size)
 // @Param orderBy query int false "filter name" Format(orderBy)
-// @Success 200 {object} models.NewsList
+// @Success 200 {object} dto.NewsListResponse
 // @Router /news/search [get]
 func (h newsHandlers) SearchByTitle() echo.HandlerFunc {
 	return func(c echo.Context) error {
@@ -274,6 +292,7 @@ func (h newsHandlers) SearchByTitle() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		return c.JSON(http.StatusOK, newsList)
+		resp := dto.NewsListToResponse(newsList)
+		return c.JSON(http.StatusOK, resp)
 	}
 }
