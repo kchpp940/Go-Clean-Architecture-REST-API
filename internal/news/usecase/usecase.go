@@ -202,12 +202,22 @@ func (u *newsUC) Delete(ctx context.Context, newsID uuid.UUID) error {
 	return nil
 }
 
-// Get news
-func (u *newsUC) GetNews(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+// Get news with filters
+func (u *newsUC) GetNews(ctx context.Context, query *models.NewsQuery) (*models.NewsList, error) {
 	span, ctx := opentracing.StartSpanFromContext(ctx, "newsUC.GetNews")
 	defer span.Finish()
 
-	return u.newsRepo.GetNews(ctx, pq)
+	if query.Page <= 0 {
+		query.Page = 1
+	}
+	if query.Size <= 0 {
+		query.Size = 10
+	}
+	if query.Size > 100 {
+		query.Size = 100
+	}
+
+	return u.newsRepo.GetNews(ctx, query)
 }
 
 // Find nes by title

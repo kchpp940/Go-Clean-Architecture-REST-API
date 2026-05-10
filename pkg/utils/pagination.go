@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/labstack/echo/v4"
 )
 
@@ -17,8 +19,8 @@ const (
 )
 
 var (
-	ErrInvalidPage  = errors.New("invalid page parameter")
-	ErrInvalidSize  = errors.New("invalid size parameter")
+	ErrInvalidPage = errors.New("invalid page parameter")
+	ErrInvalidSize = errors.New("invalid size parameter")
 )
 
 // Pagination query params
@@ -123,5 +125,37 @@ func GetTotalPages(totalCount int, pageSize int) int {
 
 // Get has more
 func GetHasMore(currentPage int, totalCount int, pageSize int) bool {
-	return currentPage < totalCount/pageSize
+	return currentPage*pageSize < totalCount
+}
+
+// ParseStringParam - 解析可选字符串参数
+func ParseStringParam(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// ParseUUIDParam - 解析可选 UUID 参数
+func ParseUUIDParam(s string) (*uuid.UUID, error) {
+	if s == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(s)
+	if err != nil {
+		return nil, errors.New("invalid uuid format")
+	}
+	return &id, nil
+}
+
+// ParseTimeParam - 解析可选时间参数 (RFC3339 格式)
+func ParseTimeParam(s string) (*time.Time, error) {
+	if s == "" {
+		return nil, nil
+	}
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return nil, errors.New("invalid time format, expected RFC3339")
+	}
+	return &t, nil
 }

@@ -16,6 +16,6 @@ type Repository interface {
 	Update(ctx context.Context, news *models.News) (*models.News, error)
 	GetNewsByID(ctx context.Context, newsID uuid.UUID) (*models.NewsBase, error)
 	Delete(ctx context.Context, newsID uuid.UUID) error
-	GetNews(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error)
+	GetNews(ctx context.Context, query *models.NewsQuery) (*models.NewsList, error)
 	SearchByTitle(ctx context.Context, title string, query *utils.PaginationQuery) (*models.NewsList, error)
 }

@@ -183,13 +183,17 @@ func (h newsHandlers) Delete() echo.HandlerFunc {
 
 // GetNews godoc
 // @Summary Get all news
-// @Description Get all news with pagination
+// @Description Get all news with pagination and filters
 // @Tags News
 // @Accept json
 // @Produce json
-// @Param page query int false "page number" Format(page)
-// @Param size query int false "number of elements per page" Format(size)
-// @Param orderBy query int false "filter name" Format(orderBy)
+// @Param page query int false "page number"
+// @Param size query int false "number of elements per page"
+// @Param category query string false "filter by category"
+// @Param author_id query string false "filter by author uuid"
+// @Param keyword query string false "search keyword in title and content"
+// @Param create_from query string false "created from (RFC3339 format)"
+// @Param create_to query string false "created to (RFC3339 format)"
 // @Success 200 {object} models.NewsList
 // @Router /news [get]
 func (h newsHandlers) GetNews() echo.HandlerFunc {
@@ -203,7 +207,35 @@ func (h newsHandlers) GetNews() echo.HandlerFunc {
 			return c.JSON(httpErrors.ErrorResponse(err))
 		}
 
-		newsList, err := h.newsUC.GetNews(ctx, pq)
+		authorID, err := utils.ParseUUIDParam(c.QueryParam("author_id"))
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		createFrom, err := utils.ParseTimeParam(c.QueryParam("create_from"))
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		createTo, err := utils.ParseTimeParam(c.QueryParam("create_to"))
+		if err != nil {
+			utils.LogResponseError(c, h.logger, err)
+			return c.JSON(httpErrors.ErrorResponse(err))
+		}
+
+		query := &models.NewsQuery{
+			Category:   utils.ParseStringParam(c.QueryParam("category")),
+			AuthorID:   authorID,
+			Keyword:    utils.ParseStringParam(c.QueryParam("keyword")),
+			CreateFrom: createFrom,
+			CreateTo:   createTo,
+			Page:       pq.GetPage(),
+			Size:       pq.GetSize(),
+		}
+
+		newsList, err := h.newsUC.GetNews(ctx, query)
 		if err != nil {
 			utils.LogResponseError(c, h.logger, err)
 			return c.JSON(httpErrors.ErrorResponse(err))

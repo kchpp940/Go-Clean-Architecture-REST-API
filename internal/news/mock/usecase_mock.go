@@ -111,18 +111,18 @@ func (mr *MockUseCaseMockRecorder) Delete(ctx, newsID interface{}) *gomock.Call 
 }
 
 // GetNews mocks base method
-func (m *MockUseCase) GetNews(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
+func (m *MockUseCase) GetNews(ctx context.Context, query *models.NewsQuery) (*models.NewsList, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetNews", ctx, pq)
+	ret := m.ctrl.Call(m, "GetNews", ctx, query)
 	ret0, _ := ret[0].(*models.NewsList)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetNews indicates an expected call of GetNews
-func (mr *MockUseCaseMockRecorder) GetNews(ctx, pq interface{}) *gomock.Call {
+func (mr *MockUseCaseMockRecorder) GetNews(ctx, query interface{}) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNews", reflect.TypeOf((*MockUseCase)(nil).GetNews), ctx, pq)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetNews", reflect.TypeOf((*MockUseCase)(nil).GetNews), ctx, query)
 }
 
 // SearchByTitle mocks base method

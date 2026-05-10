@@ -314,20 +314,143 @@ func TestNewsUC_GetNews(t *testing.T) {
 	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNews")
 	defer span.Finish()
 
-	query := &utils.PaginationQuery{
-		Size:    10,
-		Page:    1,
-		OrderBy: "",
+	query := &models.NewsQuery{
+		Page: 1,
+		Size: 10,
 	}
 
 	newsList := &models.NewsList{}
 
-	mockNewsRepo.EXPECT().GetNews(ctxWithTrace, query).Return(newsList, nil)
+	mockNewsRepo.EXPECT().GetNews(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, q.Page)
+			require.Equal(t, 10, q.Size)
+			return newsList, nil
+		},
+	)
 
 	news, err := newsUC.GetNews(ctx, query)
 	require.NoError(t, err)
 	require.Nil(t, err)
 	require.NotNil(t, news)
+}
+
+func TestNewsUC_GetNews_WithFilters(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := logger.NewApiLogger(nil)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	category := "tech"
+	keyword := "test"
+
+	query := &models.NewsQuery{
+		Category: &category,
+		Keyword:  &keyword,
+		Page:     2,
+		Size:     20,
+	}
+
+	newsList := &models.NewsList{
+		TotalCount: 100,
+		TotalPages: 5,
+		Page:       2,
+		Size:       20,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	ctx := context.Background()
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNews")
+	defer span.Finish()
+
+	mockNewsRepo.EXPECT().GetNews(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 2, q.Page)
+			require.Equal(t, 20, q.Size)
+			require.NotNil(t, q.Category)
+			require.Equal(t, "tech", *q.Category)
+			require.NotNil(t, q.Keyword)
+			require.Equal(t, "test", *q.Keyword)
+			return newsList, nil
+		},
+	)
+
+	result, err := newsUC.GetNews(ctx, query)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, 100, result.TotalCount)
+}
+
+func TestNewsUC_GetNews_DefaultValues(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := logger.NewApiLogger(nil)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	query := &models.NewsQuery{}
+
+	newsList := &models.NewsList{}
+
+	ctx := context.Background()
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNews")
+	defer span.Finish()
+
+	mockNewsRepo.EXPECT().GetNews(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, q.Page)
+			require.Equal(t, 10, q.Size)
+			return newsList, nil
+		},
+	)
+
+	result, err := newsUC.GetNews(ctx, query)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+}
+
+func TestNewsUC_GetNews_MaxSizeLimit(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := logger.NewApiLogger(nil)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	query := &models.NewsQuery{
+		Page: 1,
+		Size: 200,
+	}
+
+	newsList := &models.NewsList{}
+
+	ctx := context.Background()
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNews")
+	defer span.Finish()
+
+	mockNewsRepo.EXPECT().GetNews(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 100, q.Size)
+			return newsList, nil
+		},
+	)
+
+	result, err := newsUC.GetNews(ctx, query)
+	require.NoError(t, err)
+	require.NotNil(t, result)
 }
 
 func TestNewsUC_SearchByTitle(t *testing.T) {

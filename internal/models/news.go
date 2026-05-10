@@ -73,3 +73,14 @@ type NewsBase struct {
 	Author    string     `json:"author" db:"author"`
 	UpdatedAt time.Time  `json:"updated_at,omitempty" db:"updated_at"`
 }
+
+// NewsQuery - 新闻查询筛选参数
+type NewsQuery struct {
+	Category   *string    `json:"category,omitempty"`
+	AuthorID   *uuid.UUID `json:"author_id,omitempty"`
+	Keyword    *string    `json:"keyword,omitempty"`
+	CreateFrom *time.Time `json:"create_from,omitempty"`
+	CreateTo   *time.Time `json:"create_to,omitempty"`
+	Page       int        `json:"page" default:"1"`
+	Size       int        `json:"size" default:"10"`
+}

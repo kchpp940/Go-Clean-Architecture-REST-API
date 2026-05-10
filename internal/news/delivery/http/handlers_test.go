@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/golang/mock/gomock"
 	"github.com/google/uuid"
@@ -341,9 +342,9 @@ func TestNewsHandlers_GetNews_DefaultPagination(t *testing.T) {
 	}
 
 	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
-			require.Equal(t, 1, pq.Page)
-			require.Equal(t, 10, pq.Size)
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, q.Page)
+			require.Equal(t, 10, q.Size)
 			return mockNewsList, nil
 		},
 	)
@@ -381,9 +382,9 @@ func TestNewsHandlers_GetNews_ValidPagination(t *testing.T) {
 	}
 
 	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
-			require.Equal(t, 2, pq.Page)
-			require.Equal(t, 20, pq.Size)
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 2, q.Page)
+			require.Equal(t, 20, q.Size)
 			return mockNewsList, nil
 		},
 	)
@@ -391,6 +392,263 @@ func TestNewsHandlers_GetNews_ValidPagination(t *testing.T) {
 	err := handlerFunc(c)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_WithCategoryFilter(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?category=tech", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 50,
+		TotalPages: 5,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.Category)
+			require.Equal(t, "tech", *q.Category)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_WithAuthorFilter(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	authorID := uuid.New()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?author_id="+authorID.String(), nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 20,
+		TotalPages: 2,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.AuthorID)
+			require.Equal(t, authorID, *q.AuthorID)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_WithKeywordFilter(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?keyword=golang", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 30,
+		TotalPages: 3,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.Keyword)
+			require.Equal(t, "golang", *q.Keyword)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_WithTimeRangeFilter(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?create_from=2024-01-01T00:00:00Z&create_to=2024-12-31T23:59:59Z", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 100,
+		TotalPages: 10,
+		Page:       1,
+		Size:       10,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.CreateFrom)
+			require.NotNil(t, q.CreateTo)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_WithMultipleFilters(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?category=tech&keyword=golang&page=1&size=20", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 40,
+		TotalPages: 2,
+		Page:       1,
+		Size:       20,
+		HasMore:    true,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.Category)
+			require.Equal(t, "tech", *q.Category)
+			require.NotNil(t, q.Keyword)
+			require.Equal(t, "golang", *q.Keyword)
+			require.Equal(t, 1, q.Page)
+			require.Equal(t, 20, q.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 40, response.TotalCount)
+}
+
+func TestNewsHandlers_GetNews_InvalidAuthorID(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?author_id=invalid-uuid", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+}
+
+func TestNewsHandlers_GetNews_InvalidTimeFormat(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?create_from=invalid-time", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
 }
 
 func TestNewsHandlers_GetNews_InvalidPage(t *testing.T) {
@@ -513,9 +771,9 @@ func TestNewsHandlers_GetNews_DefaultPagination_ResponseBody(t *testing.T) {
 	}
 
 	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
-			require.Equal(t, 1, pq.Page)
-			require.Equal(t, 10, pq.Size)
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 1, q.Page)
+			require.Equal(t, 10, q.Size)
 			return mockNewsList, nil
 		},
 	)
@@ -562,9 +820,9 @@ func TestNewsHandlers_GetNews_LastPage_ResponseBody(t *testing.T) {
 	}
 
 	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
-		func(ctx context.Context, pq *utils.PaginationQuery) (*models.NewsList, error) {
-			require.Equal(t, 4, pq.Page)
-			require.Equal(t, 10, pq.Size)
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Equal(t, 4, q.Page)
+			require.Equal(t, 10, q.Size)
 			return mockNewsList, nil
 		},
 	)
@@ -1011,4 +1269,128 @@ func TestNewsHandlers_SearchByTitle_OnlyPublished(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, response.News, 1)
 	require.Equal(t, models.NewsStatusPublished, response.News[0].Status)
+}
+
+func TestNewsHandlers_GetNews_AllParamsPassedToUseCase(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	category := "tech"
+	authorID := uuid.New()
+	keyword := "golang"
+	createFrom := "2024-01-01T00:00:00Z"
+	createTo := "2024-12-31T23:59:59Z"
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet,
+		"/api/v1/news?category="+category+
+			"&author_id="+authorID.String()+
+			"&keyword="+keyword+
+			"&create_from="+createFrom+
+			"&create_to="+createTo+
+			"&page=3&size=20", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 50,
+		TotalPages: 3,
+		Page:       3,
+		Size:       20,
+		HasMore:    false,
+		News:       []*models.News{},
+	}
+
+	fromTime, _ := time.Parse(time.RFC3339, createFrom)
+	toTime, _ := time.Parse(time.RFC3339, createTo)
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.NotNil(t, q.Category)
+			require.Equal(t, category, *q.Category)
+
+			require.NotNil(t, q.AuthorID)
+			require.Equal(t, authorID, *q.AuthorID)
+
+			require.NotNil(t, q.Keyword)
+			require.Equal(t, keyword, *q.Keyword)
+
+			require.NotNil(t, q.CreateFrom)
+			require.Equal(t, fromTime, *q.CreateFrom)
+
+			require.NotNil(t, q.CreateTo)
+			require.Equal(t, toTime, *q.CreateTo)
+
+			require.Equal(t, 3, q.Page)
+			require.Equal(t, 20, q.Size)
+
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Equal(t, 50, response.TotalCount)
+	require.Equal(t, 3, response.TotalPages)
+	require.Equal(t, 3, response.Page)
+	require.Equal(t, 20, response.Size)
+}
+
+func TestNewsHandlers_GetNews_OptionalParamsNotSet(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news?page=2&size=15", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 30,
+		TotalPages: 2,
+		Page:       2,
+		Size:       15,
+		HasMore:    false,
+		News:       []*models.News{},
+	}
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).DoAndReturn(
+		func(ctx context.Context, q *models.NewsQuery) (*models.NewsList, error) {
+			require.Nil(t, q.Category)
+			require.Nil(t, q.AuthorID)
+			require.Nil(t, q.Keyword)
+			require.Nil(t, q.CreateFrom)
+			require.Nil(t, q.CreateTo)
+			require.Equal(t, 2, q.Page)
+			require.Equal(t, 15, q.Size)
+			return mockNewsList, nil
+		},
+	)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
 }

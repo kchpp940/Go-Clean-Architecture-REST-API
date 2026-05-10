@@ -30,12 +30,13 @@ WHERE news_id = $1`
 
 	deleteNews = `DELETE FROM news WHERE news_id = $1`
 
-	getTotalCount = `SELECT COUNT(news_id) FROM news WHERE status = 'published'`
+	baseCountQuery = `SELECT COUNT(news_id) FROM news WHERE status = 'published'`
 
-	getNews = `SELECT news_id, author_id, title, content, image_url, category, status, updated_at, created_at 
+	baseListQuery = `SELECT news_id, author_id, title, content, image_url, category, status, updated_at, created_at 
 				FROM news 
-				WHERE status = 'published'
-				ORDER BY created_at, updated_at OFFSET $1 LIMIT $2`
+				WHERE status = 'published'`
+
+	orderByClause = ` ORDER BY created_at DESC, news_id DESC`
 
 	findByTitleCount = `SELECT COUNT(*)
 					FROM news

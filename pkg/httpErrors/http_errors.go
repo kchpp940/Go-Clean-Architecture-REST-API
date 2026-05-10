@@ -173,6 +173,10 @@ func ParseErrors(err error) RestErr {
 		return NewRestError(http.StatusBadRequest, "invalid page parameter", err)
 	case strings.Contains(err.Error(), "invalid size"):
 		return NewRestError(http.StatusBadRequest, "invalid size parameter", err)
+	case strings.Contains(err.Error(), "invalid uuid format"):
+		return NewRestError(http.StatusBadRequest, "invalid uuid format", err)
+	case strings.Contains(err.Error(), "invalid time format"):
+		return NewRestError(http.StatusBadRequest, "invalid time format, expected RFC3339", err)
 	default:
 		if restErr, ok := err.(RestErr); ok {
 			return restErr
