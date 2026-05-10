@@ -2,7 +2,6 @@ package main
 
 import (
 	"log"
-	"os"
 
 	"github.com/opentracing/opentracing-go"
 	jaegerlog "github.com/uber/jaeger-client-go/log"
@@ -14,7 +13,6 @@ import (
 	"github.com/AleksK1NG/api-mc/pkg/db/postgres"
 	"github.com/AleksK1NG/api-mc/pkg/db/redis"
 	"github.com/AleksK1NG/api-mc/pkg/logger"
-	"github.com/AleksK1NG/api-mc/pkg/utils"
 
 	"github.com/uber/jaeger-client-go"
 	jaegercfg "github.com/uber/jaeger-client-go/config"
@@ -30,17 +28,12 @@ import (
 func main() {
 	log.Println("Starting api server")
 
-	configPath := utils.GetConfigPath(os.Getenv("config"))
-
-	cfgFile, err := config.LoadConfig(configPath)
+	cfg, err := config.LoadAndValidateConfig()
 	if err != nil {
-		log.Fatalf("LoadConfig: %v", err)
+		log.Fatalf("LoadAndValidateConfig failed: %v", err)
 	}
 
-	cfg, err := config.ParseConfig(cfgFile)
-	if err != nil {
-		log.Fatalf("ParseConfig: %v", err)
-	}
+	log.Printf("Running in %s environment", cfg.Environment.String())
 
 	appLogger := logger.NewApiLogger(cfg)
 

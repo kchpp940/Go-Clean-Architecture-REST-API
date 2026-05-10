@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"github.com/AleksK1NG/api-mc/docs"
-	"github.com/AleksK1NG/api-mc/pkg/csrf"
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
@@ -60,7 +59,7 @@ func (s *Server) MapHandlers(e *echo.Echo) error {
 	newsHandlers := newsHttp.NewNewsHandlers(s.cfg, newsUC, s.logger)
 	commHandlers := commentsHttp.NewCommentsHandlers(s.cfg, commUC, s.logger)
 
-	mw := apiMiddlewares.NewMiddlewareManager(sessUC, authUC, s.cfg, []string{"*"}, s.logger)
+	mw := apiMiddlewares.NewMiddlewareManager(sessUC, authUC, s.cfg, s.cfg.CORS.AllowOrigins, s.logger)
 
 	e.Use(mw.RequestLoggerMiddleware)
 
@@ -72,8 +71,11 @@ func (s *Server) MapHandlers(e *echo.Echo) error {
 	}
 
 	e.Use(middleware.CORSWithConfig(middleware.CORSConfig{
-		AllowOrigins: []string{"*"},
-		AllowHeaders: []string{echo.HeaderOrigin, echo.HeaderContentType, echo.HeaderAccept, echo.HeaderXRequestID, csrf.CSRFHeader},
+		AllowOrigins:     s.cfg.CORS.AllowOrigins,
+		AllowMethods:     s.cfg.CORS.AllowMethods,
+		AllowHeaders:     s.cfg.CORS.AllowHeaders,
+		AllowCredentials: s.cfg.CORS.AllowCredentials,
+		MaxAge:           s.cfg.CORS.MaxAge,
 	}))
 	e.Use(middleware.RecoverWithConfig(middleware.RecoverConfig{
 		StackSize:         1 << 10, // 1 KB
