@@ -154,16 +154,15 @@ func GetEnvironment() Environment {
 }
 
 func GetConfigPath(env Environment) string {
-	configDir := "./config"
 	switch env {
 	case EnvProduction:
-		return fmt.Sprintf("%s/config-production", configDir)
+		return "config-production"
 	case EnvTest:
-		return fmt.Sprintf("%s/config-test", configDir)
+		return "config-test"
 	case EnvLocal:
 		fallthrough
 	default:
-		return fmt.Sprintf("%s/config-local", configDir)
+		return "config-local"
 	}
 }
 
@@ -251,18 +250,18 @@ func setDefaultValues(v *viper.Viper) {
 
 func bindEnvVars(v *viper.Viper) error {
 	envBindings := map[string]string{
-		"server.jwtsecretkey":       "JWT_SECRET_KEY",
-		"postgres.postgresqlhost":   "POSTGRES_HOST",
-		"postgres.postgresqlport":   "POSTGRES_PORT",
-		"postgres.postgresqluser":   "POSTGRES_USER",
+		"server.jwtsecretkey":         "JWT_SECRET_KEY",
+		"postgres.postgresqlhost":     "POSTGRES_HOST",
+		"postgres.postgresqlport":     "POSTGRES_PORT",
+		"postgres.postgresqluser":     "POSTGRES_USER",
 		"postgres.postgresqlpassword": "POSTGRES_PASSWORD",
-		"postgres.postgresqldbname": "POSTGRES_DB",
-		"redis.redisaddr":           "REDIS_ADDR",
-		"redis.redispassword":       "REDIS_PASSWORD",
-		"redis.password":            "REDIS_PASSWORD",
-		"aws.minioaccesskey":        "AWS_ACCESS_KEY_ID",
-		"aws.miniosecretkey":        "AWS_SECRET_ACCESS_KEY",
-		"mongodb.mongouri":          "MONGO_URI",
+		"postgres.postgresqldbname":   "POSTGRES_DB",
+		"redis.redisaddr":             "REDIS_ADDR",
+		"redis.redispassword":         "REDIS_PASSWORD",
+		"redis.password":              "REDIS_PASSWORD",
+		"aws.minioaccesskey":          "AWS_ACCESS_KEY_ID",
+		"aws.miniosecretkey":          "AWS_SECRET_ACCESS_KEY",
+		"mongodb.mongouri":            "MONGO_URI",
 	}
 
 	for configKey, envKey := range envBindings {
