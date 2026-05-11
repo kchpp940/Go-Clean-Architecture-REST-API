@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/AleksK1NG/api-mc/internal/models"
+	"github.com/AleksK1NG/api-mc/pkg/utils"
 )
 
 func splitByTopLevelCommas(s string) []string {
@@ -882,4 +883,101 @@ func TestNewsRepo_GetNews_EmptyResults_Stable(t *testing.T) {
 		require.NotNil(t, newsList.News)
 		require.Len(t, newsList.News, 0)
 	})
+}
+
+func TestNewsRepo_SearchByTitle_DraftExcluded(t *testing.T) {
+	t.Parallel()
+
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "sqlmock")
+	defer sqlxDB.Close()
+
+	newsRepo := NewNewsRepository(sqlxDB)
+
+	publishedNews := &models.News{
+		NewsID:  uuid.New(),
+		Title:   "Published news with search keyword",
+		Content: "Published content",
+		Status:  models.NewsStatusPublished,
+	}
+
+	countRows := sqlmock.NewRows([]string{"count"}).AddRow(1)
+	mock.ExpectQuery(`SELECT COUNT\(\*\) FROM news WHERE status = 'published' AND title ILIKE`).
+		WithArgs("keyword").
+		WillReturnRows(countRows)
+
+	newsRows := sqlmock.NewRows([]string{"news_id", "author_id", "title", "content", "image_url", "category", "status", "updated_at", "created_at"}).
+		AddRow(publishedNews.NewsID, uuid.New(), publishedNews.Title, publishedNews.Content, nil, nil, publishedNews.Status, publishedNews.UpdatedAt, publishedNews.CreatedAt)
+
+	mock.ExpectQuery(`SELECT news_id, author_id, title, content, image_url, category, status, updated_at, created_at FROM news WHERE status = 'published' AND title ILIKE`).
+		WithArgs("keyword", 0, 10).
+		WillReturnRows(newsRows)
+
+	query := &utils.PaginationQuery{
+		Page: 1,
+		Size: 10,
+	}
+
+	newsList, err := newsRepo.SearchByTitle(context.Background(), "keyword", query)
+	require.NoError(t, err)
+	require.Equal(t, 1, newsList.TotalCount)
+	require.Len(t, newsList.News, 1)
+	require.Equal(t, models.NewsStatusPublished, newsList.News[0].Status)
+}
+
+func TestNewsRepo_StatusBoundary_GetNews_MixedStatusExcludesDraft(t *testing.T) {
+	t.Parallel()
+
+	db, mock, err := sqlmock.New(sqlmock.QueryMatcherOption(sqlmock.QueryMatcherRegexp))
+	require.NoError(t, err)
+	defer db.Close()
+
+	sqlxDB := sqlx.NewDb(db, "sqlmock")
+	defer sqlxDB.Close()
+
+	newsRepo := NewNewsRepository(sqlxDB)
+
+	publishedNews1 := &models.News{
+		NewsID:  uuid.New(),
+		Title:   "Published News 1",
+		Content: "Content 1",
+		Status:  models.NewsStatusPublished,
+	}
+
+	publishedNews2 := &models.News{
+		NewsID:  uuid.New(),
+		Title:   "Published News 2",
+		Content: "Content 2",
+		Status:  models.NewsStatusPublished,
+	}
+
+	countRows := sqlmock.NewRows([]string{"count"}).AddRow(2)
+	mock.ExpectQuery(`SELECT COUNT\(news_id\) FROM news WHERE status = 'published'`).
+		WillReturnRows(countRows)
+
+	newsRows := sqlmock.NewRows([]string{"news_id", "author_id", "title", "content", "image_url", "category", "status", "updated_at", "created_at"}).
+		AddRow(publishedNews1.NewsID, uuid.New(), publishedNews1.Title, publishedNews1.Content, nil, nil, publishedNews1.Status, publishedNews1.UpdatedAt, publishedNews1.CreatedAt).
+		AddRow(publishedNews2.NewsID, uuid.New(), publishedNews2.Title, publishedNews2.Content, nil, nil, publishedNews2.Status, publishedNews2.UpdatedAt, publishedNews2.CreatedAt)
+
+	mock.ExpectQuery(`SELECT news_id, author_id, title, content, image_url, category, status, updated_at, created_at 
+				FROM news 
+				WHERE status = 'published' ORDER BY created_at DESC, news_id DESC OFFSET \$1 LIMIT \$2`).
+		WithArgs(0, 10).
+		WillReturnRows(newsRows)
+
+	query := &models.NewsQuery{
+		Page: 1,
+		Size: 10,
+	}
+
+	newsList, err := newsRepo.GetNews(context.Background(), query)
+	require.NoError(t, err)
+	require.Equal(t, 2, newsList.TotalCount)
+	require.Len(t, newsList.News, 2)
+	for _, n := range newsList.News {
+		require.Equal(t, models.NewsStatusPublished, n.Status, "All returned news should be published")
+	}
 }

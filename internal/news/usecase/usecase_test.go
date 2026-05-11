@@ -1069,3 +1069,412 @@ func TestNewsUC_Delete_ClearsCache_Regression(t *testing.T) {
 	err := newsUC.Delete(ctx, newsUID)
 	require.NoError(t, err)
 }
+
+func TestNewsUC_Update_DraftNews_StatusRemainsDraft(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+
+	draftNews := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Draft news title",
+		Content:  "Draft news content",
+		Status:   models.NewsStatusDraft,
+		Author:   "Test Author",
+	}
+
+	updatedNews := &models.News{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Updated draft title",
+		Content:  "Updated draft content",
+		Status:   models.NewsStatusDraft,
+	}
+
+	authorUser := &models.User{
+		UserID: authorUID,
+	}
+
+	req := &models.UpdateNewsRequest{
+		Title:   "Updated draft title",
+		Content: "Updated draft content",
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, authorUser)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.Update")
+	defer span.Finish()
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	mockNewsRepo.EXPECT().GetNewsByID(ctxWithTrace, gomock.Eq(newsUID)).Return(draftNews, nil)
+	mockNewsRepo.EXPECT().Update(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, n *models.News) (*models.News, error) {
+			require.Equal(t, newsUID, n.NewsID)
+			require.Equal(t, req.Title, n.Title)
+			require.Equal(t, req.Content, n.Content)
+			require.Equal(t, models.NewsStatus(""), n.Status, "Status should not be set in Update")
+			return updatedNews, nil
+		},
+	)
+	mockRedisRepo.EXPECT().DeleteNewsCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(nil)
+
+	result, err := newsUC.Update(ctx, newsUID, req)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, models.NewsStatusDraft, result.Status, "Status should remain draft after update")
+}
+
+func TestNewsUC_Update_PublishedNews_StatusRemainsPublished(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+
+	publishedNews := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Published news title",
+		Content:  "Published news content",
+		Status:   models.NewsStatusPublished,
+		Author:   "Test Author",
+	}
+
+	updatedNews := &models.News{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Updated published title",
+		Content:  "Updated published content",
+		Status:   models.NewsStatusPublished,
+	}
+
+	authorUser := &models.User{
+		UserID: authorUID,
+	}
+
+	req := &models.UpdateNewsRequest{
+		Title:   "Updated published title",
+		Content: "Updated published content",
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, authorUser)
+	span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.Update")
+	defer span.Finish()
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	mockNewsRepo.EXPECT().GetNewsByID(ctxWithTrace, gomock.Eq(newsUID)).Return(publishedNews, nil)
+	mockNewsRepo.EXPECT().Update(ctxWithTrace, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, n *models.News) (*models.News, error) {
+			require.Equal(t, newsUID, n.NewsID)
+			require.Equal(t, req.Title, n.Title)
+			require.Equal(t, req.Content, n.Content)
+			require.Equal(t, models.NewsStatus(""), n.Status, "Status should not be set in Update")
+			return updatedNews, nil
+		},
+	)
+	mockRedisRepo.EXPECT().DeleteNewsCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(nil)
+
+	result, err := newsUC.Update(ctx, newsUID, req)
+	require.NoError(t, err)
+	require.NotNil(t, result)
+	require.Equal(t, models.NewsStatusPublished, result.Status, "Status should remain published after update")
+}
+
+func TestNewsUC_StatusFlow_CreateDraft_Update_Publish(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+	authorUser := &models.User{
+		UserID: authorUID,
+	}
+
+	createReq := &models.CreateNewsRequest{
+		Title:   "Initial draft title with enough length",
+		Content: "Initial draft content with enough length",
+	}
+
+	createdDraft := &models.News{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Initial draft title with enough length",
+		Content:  "Initial draft content with enough length",
+		Status:   models.NewsStatusDraft,
+	}
+
+	createdDraftBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Initial draft title with enough length",
+		Content:  "Initial draft content with enough length",
+		Status:   models.NewsStatusDraft,
+		Author:   "Test Author",
+	}
+
+	updateReq := &models.UpdateNewsRequest{
+		Title:   "Updated draft title with enough length",
+		Content: "Updated draft content with enough length",
+	}
+
+	updatedDraft := &models.News{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Updated draft title with enough length",
+		Content:  "Updated draft content with enough length",
+		Status:   models.NewsStatusDraft,
+	}
+
+	updatedDraftBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Updated draft title with enough length",
+		Content:  "Updated draft content with enough length",
+		Status:   models.NewsStatusDraft,
+		Author:   "Test Author",
+	}
+
+	publishedNews := &models.News{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Updated draft title with enough length",
+		Content:  "Updated draft content with enough length",
+		Status:   models.NewsStatusPublished,
+	}
+
+	ctx := context.WithValue(context.Background(), utils.UserCtxKey{}, authorUser)
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	span1, createCtx := opentracing.StartSpanFromContext(ctx, "newsUC.Create")
+	mockNewsRepo.EXPECT().Create(createCtx, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, n *models.News) (*models.News, error) {
+			require.Equal(t, authorUID, n.AuthorID)
+			require.Equal(t, createReq.Title, n.Title)
+			require.Equal(t, createReq.Content, n.Content)
+			require.Equal(t, models.NewsStatusDraft, n.Status, "Created news should be draft")
+			return createdDraft, nil
+		},
+	)
+	createdNews, err := newsUC.Create(ctx, createReq)
+	require.NoError(t, err)
+	require.NotNil(t, createdNews)
+	require.Equal(t, models.NewsStatusDraft, createdNews.Status)
+	span1.Finish()
+
+	span2, updateCtx := opentracing.StartSpanFromContext(ctx, "newsUC.Update")
+	mockNewsRepo.EXPECT().GetNewsByID(updateCtx, gomock.Eq(newsUID)).Return(createdDraftBase, nil)
+	mockNewsRepo.EXPECT().Update(updateCtx, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, n *models.News) (*models.News, error) {
+			require.Equal(t, newsUID, n.NewsID)
+			require.Equal(t, updateReq.Title, n.Title)
+			require.Equal(t, updateReq.Content, n.Content)
+			require.Equal(t, models.NewsStatus(""), n.Status, "Status should not be set in Update")
+			return updatedDraft, nil
+		},
+	)
+	mockRedisRepo.EXPECT().DeleteNewsCtx(updateCtx, gomock.Eq(cacheKey)).Return(nil)
+	updatedNews, err := newsUC.Update(ctx, newsUID, updateReq)
+	require.NoError(t, err)
+	require.NotNil(t, updatedNews)
+	require.Equal(t, models.NewsStatusDraft, updatedNews.Status, "Status should remain draft after update")
+	span2.Finish()
+
+	span3, publishCtx := opentracing.StartSpanFromContext(ctx, "newsUC.Publish")
+	mockNewsRepo.EXPECT().GetNewsByID(publishCtx, gomock.Eq(newsUID)).Return(updatedDraftBase, nil)
+	mockNewsRepo.EXPECT().Update(publishCtx, gomock.Any()).DoAndReturn(
+		func(ctx context.Context, n *models.News) (*models.News, error) {
+			require.Equal(t, newsUID, n.NewsID)
+			require.Equal(t, models.NewsStatusPublished, n.Status, "Publish should set status to published")
+			return publishedNews, nil
+		},
+	)
+	mockRedisRepo.EXPECT().DeleteNewsCtx(publishCtx, gomock.Eq(cacheKey)).Return(nil)
+	publishedResult, err := newsUC.Publish(ctx, newsUID)
+	require.NoError(t, err)
+	require.NotNil(t, publishedResult)
+	require.Equal(t, models.NewsStatusPublished, publishedResult.Status, "News should be published")
+	span3.Finish()
+}
+
+func TestNewsUC_GetByID_CacheBoundary_DraftCannotBePubliclyReadFromCache(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	otherUserUID := uuid.New()
+	newsUID := uuid.New()
+
+	draftNewsBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Draft news title",
+		Content:  "Draft news content that is long enough",
+		Status:   models.NewsStatusDraft,
+		Author:   "Test Author",
+	}
+
+	otherUser := &models.User{
+		UserID: otherUserUID,
+	}
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	t.Run("Draft_Unauthenticated_CannotAccessFromCache", func(t *testing.T) {
+		ctx := context.Background()
+		span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNewsByID")
+		defer span.Finish()
+
+		mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(draftNewsBase, nil)
+
+		result, err := newsUC.GetNewsByID(ctx, newsUID)
+		require.Error(t, err)
+		require.Nil(t, result)
+	})
+
+	t.Run("Draft_AuthenticatedNonAuthor_CannotAccessFromCache", func(t *testing.T) {
+		otherUserCtx := context.WithValue(context.Background(), utils.UserCtxKey{}, otherUser)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(otherUserCtx, "newsUC.GetNewsByID")
+		defer span.Finish()
+
+		mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(draftNewsBase, nil)
+
+		result, err := newsUC.GetNewsByID(otherUserCtx, newsUID)
+		require.Error(t, err)
+		require.Nil(t, result)
+	})
+}
+
+func TestNewsUC_GetByID_CacheBoundary_PublishedCanBePubliclyReadFromCache(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	otherUserUID := uuid.New()
+	newsUID := uuid.New()
+
+	publishedNewsBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Published news title",
+		Content:  "Published news content that is long enough",
+		Status:   models.NewsStatusPublished,
+		Author:   "Test Author",
+	}
+
+	otherUser := &models.User{
+		UserID: otherUserUID,
+	}
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	t.Run("Published_Unauthenticated_CanAccessFromCache", func(t *testing.T) {
+		ctx := context.Background()
+		span, ctxWithTrace := opentracing.StartSpanFromContext(ctx, "newsUC.GetNewsByID")
+		defer span.Finish()
+
+		mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(publishedNewsBase, nil)
+
+		result, err := newsUC.GetNewsByID(ctx, newsUID)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, newsUID, result.NewsID)
+		require.Equal(t, models.NewsStatusPublished, result.Status)
+	})
+
+	t.Run("Published_AuthenticatedNonAuthor_CanAccessFromCache", func(t *testing.T) {
+		otherUserCtx := context.WithValue(context.Background(), utils.UserCtxKey{}, otherUser)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(otherUserCtx, "newsUC.GetNewsByID")
+		defer span.Finish()
+
+		mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(publishedNewsBase, nil)
+
+		result, err := newsUC.GetNewsByID(otherUserCtx, newsUID)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, newsUID, result.NewsID)
+		require.Equal(t, models.NewsStatusPublished, result.Status)
+	})
+}
+
+func TestNewsUC_GetByID_CacheBoundary_DraftAuthorCanReadFromCache(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsRepo := mock.NewMockRepository(ctrl)
+	mockRedisRepo := mock.NewMockRedisRepository(ctrl)
+	newsUC := NewNewsUseCase(nil, mockNewsRepo, mockRedisRepo, apiLogger)
+
+	authorUID := uuid.New()
+	newsUID := uuid.New()
+
+	draftNewsBase := &models.NewsBase{
+		NewsID:   newsUID,
+		AuthorID: authorUID,
+		Title:    "Draft news title",
+		Content:  "Draft news content that is long enough",
+		Status:   models.NewsStatusDraft,
+		Author:   "Test Author",
+	}
+
+	authorUser := &models.User{
+		UserID: authorUID,
+	}
+
+	cacheKey := fmt.Sprintf("%s: %s", basePrefix, newsUID.String())
+
+	t.Run("Draft_Author_CanAccessFromCache", func(t *testing.T) {
+		authorCtx := context.WithValue(context.Background(), utils.UserCtxKey{}, authorUser)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(authorCtx, "newsUC.GetNewsByID")
+		defer span.Finish()
+
+		mockRedisRepo.EXPECT().GetNewsByIDCtx(ctxWithTrace, gomock.Eq(cacheKey)).Return(draftNewsBase, nil)
+
+		result, err := newsUC.GetNewsByID(authorCtx, newsUID)
+		require.NoError(t, err)
+		require.NotNil(t, result)
+		require.Equal(t, newsUID, result.NewsID)
+		require.Equal(t, models.NewsStatusDraft, result.Status)
+	})
+}

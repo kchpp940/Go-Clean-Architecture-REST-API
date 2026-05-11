@@ -1394,3 +1394,252 @@ func TestNewsHandlers_GetNews_OptionalParamsNotSet(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, rec.Code)
 }
+
+func TestNewsHandlers_StatusFlow_CreateDraft_Update_Publish(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	userID := uuid.New()
+	newsID := uuid.New()
+	user := &models.User{
+		UserID: userID,
+	}
+
+	createReq := &models.CreateNewsRequest{
+		Title:   "Test news title with enough length",
+		Content: "Test news content with enough length",
+	}
+
+	createdDraft := &models.News{
+		NewsID:   newsID,
+		AuthorID: userID,
+		Title:    createReq.Title,
+		Content:  createReq.Content,
+		Status:   models.NewsStatusDraft,
+	}
+
+	updateReq := &models.UpdateNewsRequest{
+		Title:   "Updated title with enough length",
+		Content: "Updated content with enough length",
+	}
+
+	updatedDraft := &models.News{
+		NewsID:   newsID,
+		AuthorID: userID,
+		Title:    updateReq.Title,
+		Content:  updateReq.Content,
+		Status:   models.NewsStatusDraft,
+	}
+
+	publishedNews := &models.News{
+		NewsID:   newsID,
+		AuthorID: userID,
+		Title:    updateReq.Title,
+		Content:  updateReq.Content,
+		Status:   models.NewsStatusPublished,
+	}
+
+	t.Run("Step1_CreateDraft", func(t *testing.T) {
+		handlerFunc := newsHandlers.Create()
+
+		buf, err := converter.AnyToBytesBuffer(createReq)
+		require.NoError(t, err)
+
+		httpReq := httptest.NewRequest(http.MethodPost, "/api/v1/news/create", strings.NewReader(buf.String()))
+		httpReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		res := httptest.NewRecorder()
+		ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+		httpReq = httpReq.WithContext(ctxWithValue)
+		e := echo.New()
+		ctx := e.NewContext(httpReq, res)
+		ctxWithReqID := utils.GetRequestCtx(ctx)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(ctxWithReqID, "newsHandlers.Create")
+		defer span.Finish()
+
+		mockNewsUC.EXPECT().Create(ctxWithTrace, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, r *models.CreateNewsRequest) (*models.News, error) {
+				require.Equal(t, createReq.Title, r.Title)
+				require.Equal(t, createReq.Content, r.Content)
+				return createdDraft, nil
+			},
+		)
+
+		err = handlerFunc(ctx)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusCreated, res.Code)
+
+		var result models.News
+		err = json.Unmarshal(res.Body.Bytes(), &result)
+		require.NoError(t, err)
+		require.Equal(t, models.NewsStatusDraft, result.Status, "Created news should be draft")
+		require.Equal(t, newsID, result.NewsID)
+	})
+
+	t.Run("Step2_UpdateDraft_StatusRemainsDraft", func(t *testing.T) {
+		handlerFunc := newsHandlers.Update()
+
+		buf, err := converter.AnyToBytesBuffer(updateReq)
+		require.NoError(t, err)
+
+		httpReq := httptest.NewRequest(http.MethodPut, "/api/v1/news/"+newsID.String(), strings.NewReader(buf.String()))
+		httpReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		res := httptest.NewRecorder()
+		ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+		httpReq = httpReq.WithContext(ctxWithValue)
+		e := echo.New()
+		ctx := e.NewContext(httpReq, res)
+		ctx.SetParamNames("news_id")
+		ctx.SetParamValues(newsID.String())
+		ctxWithReqID := utils.GetRequestCtx(ctx)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(ctxWithReqID, "newsHandlers.Update")
+		defer span.Finish()
+
+		mockNewsUC.EXPECT().Update(ctxWithTrace, newsID, gomock.Any()).DoAndReturn(
+			func(ctx context.Context, id uuid.UUID, r *models.UpdateNewsRequest) (*models.News, error) {
+				require.Equal(t, newsID, id)
+				require.Equal(t, updateReq.Title, r.Title)
+				require.Equal(t, updateReq.Content, r.Content)
+				return updatedDraft, nil
+			},
+		)
+
+		err = handlerFunc(ctx)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, res.Code)
+
+		var result models.News
+		err = json.Unmarshal(res.Body.Bytes(), &result)
+		require.NoError(t, err)
+		require.Equal(t, models.NewsStatusDraft, result.Status, "Status should remain draft after update")
+		require.Equal(t, updateReq.Title, result.Title)
+	})
+
+	t.Run("Step3_PublishNews", func(t *testing.T) {
+		handlerFunc := newsHandlers.Publish()
+
+		httpReq := httptest.NewRequest(http.MethodPost, "/api/v1/news/"+newsID.String()+"/publish", nil)
+		httpReq.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+		res := httptest.NewRecorder()
+		ctxWithValue := context.WithValue(context.Background(), utils.UserCtxKey{}, user)
+		httpReq = httpReq.WithContext(ctxWithValue)
+		e := echo.New()
+		ctx := e.NewContext(httpReq, res)
+		ctx.SetParamNames("news_id")
+		ctx.SetParamValues(newsID.String())
+		ctxWithReqID := utils.GetRequestCtx(ctx)
+		span, ctxWithTrace := opentracing.StartSpanFromContext(ctxWithReqID, "newsHandlers.Publish")
+		defer span.Finish()
+
+		mockNewsUC.EXPECT().Publish(ctxWithTrace, newsID).Return(publishedNews, nil)
+
+		err := handlerFunc(ctx)
+		require.NoError(t, err)
+		require.Equal(t, http.StatusOK, res.Code)
+
+		var result models.News
+		err = json.Unmarshal(res.Body.Bytes(), &result)
+		require.NoError(t, err)
+		require.Equal(t, models.NewsStatusPublished, result.Status, "News should be published")
+		require.Equal(t, newsID, result.NewsID)
+	})
+}
+
+func TestNewsHandlers_DraftNews_NotInPublicList(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.GetNews()
+
+	publishedNews := &models.News{
+		NewsID:  uuid.New(),
+		Title:   "Published news in list",
+		Content: "Published content",
+		Status:  models.NewsStatusPublished,
+	}
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 1,
+		TotalPages: 1,
+		Page:       1,
+		Size:       10,
+		HasMore:    false,
+		News:       []*models.News{publishedNews},
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsUC.EXPECT().GetNews(gomock.Any(), gomock.Any()).Return(mockNewsList, nil)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Len(t, response.News, 1)
+	require.Equal(t, models.NewsStatusPublished, response.News[0].Status, "Only published news should be in list")
+}
+
+func TestNewsHandlers_DraftNews_NotInSearchResults(t *testing.T) {
+	t.Parallel()
+
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	apiLogger := newTestLogger(t)
+	mockNewsUC := mock.NewMockUseCase(ctrl)
+	newsHandlers := NewNewsHandlers(nil, mockNewsUC, apiLogger)
+
+	handlerFunc := newsHandlers.SearchByTitle()
+
+	publishedNews := &models.News{
+		NewsID:  uuid.New(),
+		Title:   "Published search result",
+		Content: "Published content",
+		Status:  models.NewsStatusPublished,
+	}
+
+	mockNewsList := &models.NewsList{
+		TotalCount: 1,
+		TotalPages: 1,
+		Page:       1,
+		Size:       10,
+		HasMore:    false,
+		News:       []*models.News{publishedNews},
+	}
+
+	e := echo.New()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/news/search?title=test", nil)
+	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
+	rec := httptest.NewRecorder()
+	c := e.NewContext(req, rec)
+
+	mockNewsUC.EXPECT().SearchByTitle(gomock.Any(), "test", gomock.Any()).Return(mockNewsList, nil)
+
+	err := handlerFunc(c)
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, rec.Code)
+
+	var response models.NewsList
+	err = json.Unmarshal(rec.Body.Bytes(), &response)
+	require.NoError(t, err)
+	require.Len(t, response.News, 1)
+	require.Equal(t, models.NewsStatusPublished, response.News[0].Status, "Only published news should be in search results")
+}
